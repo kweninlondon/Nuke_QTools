@@ -200,6 +200,20 @@ button. With no source selected, connect the Group input before applying.
 - Patterns are case-sensitive shell wildcards (`*`, `?`, `[abc]`), not regular
   expressions. `rgba.red` matches an individual channel; `rgba` matches its
   entire layer. Surrounding spaces and empty comma-separated entries are ignored.
+- Prefix a pattern with `!` to exclude its matches **from that field's selection**.
+  Positive patterns select matches, then negative patterns exclude matches, regardless
+  of their order. Exclusions match both layer names and full component names, just
+  like positive patterns. Keep still overrides Remove; a Keep exclusion does not
+  fall back to the result of Remove.
+  For example, Keep `Channel3*` followed by `!*Combine` retains matching Channel3
+  Crypto/UV/Denoise layers but excludes Channel3 layers ending in `Combine`.
+  Remove `Channel3*` followed by `!*Crypto` removes other Channel3 layers while
+  sparing those ending in `Crypto` (with Keep blank).
+- A field containing **only negative patterns implicitly starts from `*`**:
+  Keep `!*Combine` keeps everything except layers/channels ending in `Combine`;
+  Remove `!*Crypto` removes everything except layers/channels ending in `Crypto`.
+  Commas and newlines work equally for positive and negative patterns. The `!`
+  prefix must directly precede the wildcard pattern.
 - Blank Keep retains everything not matched by Remove. Both fields blank pass
   everything through. A nonempty Keep with no matches removes everything.
 
@@ -227,6 +241,14 @@ present at that moment, rather than evaluated dynamically while rendering.
 Click Update after upstream channel changes: newly arriving channels otherwise
 pass through the baked removal chain, even if a Keep pattern would exclude them.
 Avoid changing the generated nodes manually because Update replaces them.
+
+**Existing Groups do not automatically receive runtime or UI changes when QTools
+is upgraded.** Apply/Update executes the code embedded when that Group was created;
+there is no migration or runtime refresh mechanism. To use negative patterns in an
+older Group, create a new Channel Rules Group with the updated QTools, reconnect
+its input, copy the rules, apply them, and replace the old Group in your graph.
+Previously baked graphs continue to render as saved. New Groups retain negative
+pattern support when saved and reopened without QTools.
 
 ### RemovePlus distribution review
 

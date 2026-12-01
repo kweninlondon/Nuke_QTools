@@ -21,6 +21,49 @@ class ChannelRulesTests(unittest.TestCase):
             self.assertEqual(self.tool.resolve(channels, text, ''),
                              self.tool.resolve(channels, 'rgba, light1, light2', ''))
 
+    def test_negative_patterns_in_either_order_and_field(self):
+        channels = ['Channel3Crypto.red', 'Channel3UV.red',
+                    'Channel3Denoise.red', 'Channel3Combine.red', 'rgba.red']
+        for text in ('Channel3*, !*Combine', '!*Combine\nChannel3*',
+                     'Channel3*\r\n!*Combine, ,'):
+            selected = channels[:3]
+            self.assertEqual(self.tool.resolve(channels, '', text),
+                             (sorted(selected), sorted(channels[3:])))
+            self.assertEqual(self.tool.resolve(channels, text, ''),
+                             (sorted(channels[3:]), sorted(selected)))
+        self.assertEqual(self.tool.resolve(channels, 'Channel3*\n!*Crypto', ''),
+                         (sorted([channels[0], channels[4]]), sorted(channels[1:4])))
+
+    def test_negative_only_fields_implicitly_select_all(self):
+        channels = ['Crypto.red', 'Combine.red', 'rgba.red']
+        for text in ('!*Combine, !rgba', '!rgba\n!*Combine'):
+            self.assertEqual(self.tool.resolve(channels, '', text),
+                             (['Crypto.red'], ['Combine.red', 'rgba.red']))
+            self.assertEqual(self.tool.resolve(channels, text, ''),
+                             (['Combine.red', 'rgba.red'], ['Crypto.red']))
+        self.assertEqual(self.tool.resolve(channels, '!missing', ''), ([], sorted(channels)))
+        self.assertEqual(self.tool.resolve(channels, '', '!*'), ([], sorted(channels)))
+
+    def test_component_exclusions_preserve_siblings_and_case(self):
+        channels = ['rgba.red', 'rgba.green', 'RGBA.red', 'depth.Z']
+        self.assertEqual(self.tool.resolve(channels, '', 'rgba, !rgba.r*'),
+                         (['rgba.green'], ['RGBA.red', 'depth.Z', 'rgba.red']))
+        self.assertEqual(self.tool.resolve(channels, '*, !rgba.r*, !depth', ''),
+                         (['depth.Z', 'rgba.red'], ['RGBA.red', 'rgba.green']))
+
+    def test_keep_still_overrides_remove_with_exclusions(self):
+        channels = ['Crypto.red', 'Combine.red', 'rgba.red']
+        self.assertEqual(self.tool.resolve(channels, '*', '!*Combine'),
+                         (['Crypto.red', 'rgba.red'], ['Combine.red']))
+        self.assertEqual(self.tool.resolve(channels, '!Crypto', 'Combine, !rgba'),
+                         (['Combine.red'], ['Crypto.red', 'rgba.red']))
+
+    def test_empty_entries_select_nothing(self):
+        channels = ['!special.red', 'rgba.red']
+        self.assertEqual(self.tool.resolve(channels, ', \r\n,', ' \n,'),
+                         (sorted(channels), []))
+        self.assertFalse(self.tool.matches('rgba.red', []))
+
     def test_report_masks_collapse_full_layers_preserve_partial_channels(self):
         channels = ['Emission.red', 'Emission.green', 'Emission.blue',
                     'rgba.red', 'rgba.green']

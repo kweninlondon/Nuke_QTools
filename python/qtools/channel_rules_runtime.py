@@ -12,9 +12,20 @@ def patterns(text):
 
 
 def matches(channel, rules):
+    """Select positive matches minus exclusions, independent of rule order.
+
+    A nonempty field with only exclusions implicitly selects '*'. An empty
+    field selects nothing. Match both the full channel and its layer name.
+    """
     layer = channel.split('.', 1)[0]
-    return any(fnmatch.fnmatchcase(channel, rule) or fnmatch.fnmatchcase(layer, rule)
-               for rule in rules)
+    positive = [rule for rule in rules if not rule.startswith('!')]
+    negative = [rule[1:] for rule in rules if rule.startswith('!')]
+
+    def match(rule):
+        return fnmatch.fnmatchcase(channel, rule) or fnmatch.fnmatchcase(layer, rule)
+
+    return (bool(rules) and (not positive or any(match(rule) for rule in positive))
+            and not any(match(rule) for rule in negative))
 
 
 def resolve(channels, remove_text, keep_text):

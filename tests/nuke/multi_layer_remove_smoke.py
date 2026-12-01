@@ -57,6 +57,17 @@ with tempfile.TemporaryDirectory() as folder:
     group['apply_rules'].execute()
     assert set(group.channels()) == {'qtest0.red'}
     assert group['apply_rules'].label() == 'Update'
+    group['remove_rules'].setValue('*')
+    group['keep_rules'].setValue('qtest*, !qtest0, !*.green')
+    group['apply_rules'].execute()
+    assert set(group.channels()) == {
+        c for c in group.input(0).channels()
+        if c.startswith('qtest') and c.split('.')[0] != 'qtest0'
+        and not c.endswith('.green')}
+    group['keep_rules'].setValue('')
+    group['remove_rules'].setValue('!qtest0')
+    group['apply_rules'].execute()
+    assert set(group.channels()) == {'qtest0.' + c for c in ('red', 'green', 'blue')}
     group['remove_rules'].setValue('')
     group['keep_rules'].setValue('')
     group['apply_rules'].execute()

@@ -37,6 +37,8 @@ def create_group():
         for name, label in (('remove_rules', 'Remove'), ('keep_rules', 'Keep')):
             knob = nuke.Multiline_Eval_String_Knob(name, label)
             knob.setTooltip('Comma- or newline-separated, case-sensitive wildcards matching layers or channels. '
+                            'Prefix a pattern with ! to exclude it from this field, regardless of order. '
+                            'Negative-only rules imply *. '
                             'Keep, when nonempty, is the final allowlist and overrides Remove.')
             if name == 'keep_rules':
                 knob.setValue('rgba')
@@ -54,7 +56,9 @@ def create_group():
         result.setFlag(nuke.READ_ONLY)
         group.addKnob(result)
         group.addKnob(nuke.Text_Knob('rules_help', '',
-            'Blank Keep preserves channels not removed. Nonempty Keep selects only matching channels.\n'
+            'Blank Keep preserves channels not removed. Nonempty Keep overrides Remove.\n'
+            '! patterns exclude matches within their own field, regardless of order.\n'
+            'Negative-only fields imply *: Keep !*Combine keeps all except *Combine.\n'
             'Update after changing upstream channels. The graph is baked when you apply.'))
         group.begin()
         try:
