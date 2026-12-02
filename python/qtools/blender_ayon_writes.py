@@ -49,7 +49,16 @@ class AovPicker(QtWidgets.QToolButton):
         self.setText(summary)
         self.setToolTip(summary)
 
+    def change_rgba(self, passes, layer):
+        previous = getattr(self, '_rgba_layer', None)
+        for i in range(self.list.count()):
+            item = self.list.item(i)
+            if previous in passes[item.text()]:
+                item.setCheckState(QtCore.Qt.Checked)
+        self.uncheck_layer(passes, layer)
+
     def uncheck_layer(self, passes, layer):
+        self._rgba_layer = layer
         for i in range(self.list.count()):
             item = self.list.item(i)
             if layer in passes[item.text()]:
@@ -77,7 +86,11 @@ class BlenderDialog(QtWidgets.QDialog):
         self.table = QtWidgets.QTableWidget(len(views), 4)
         self.table.setHorizontalHeaderLabels(
             ['View Layer', 'RGBA shuffle', 'AOVs', 'AYON Variant'])
-        self.table.horizontalHeader().setSectionResizeMode(QtWidgets.QHeaderView.Stretch)
+        header = self.table.horizontalHeader()
+        for column, width in ((0, 140), (1, 180), (3, 170)):
+            header.setSectionResizeMode(column, QtWidgets.QHeaderView.Interactive)
+            self.table.setColumnWidth(column, width)
+        header.setSectionResizeMode(2, QtWidgets.QHeaderView.Stretch)
         self.table.setEditTriggers(QtWidgets.QAbstractItemView.NoEditTriggers)
         self.table.verticalHeader().setVisible(False)
         self.rows = []
@@ -89,8 +102,9 @@ class BlenderDialog(QtWidgets.QDialog):
             name.setFlags(name.flags() & ~QtCore.Qt.ItemIsEditable)
             self.table.setItem(row, 0, name)
             combo = QtWidgets.QComboBox()
-            # A Cryptomatte family has multiple actual layers, so expose each.
-            actual = [layer for layers in passes.values() for layer in layers]
+            # Cryptomatte is retained through the AOV checklist, never RGBA.
+            actual = [layer for aov, layers in passes.items()
+                      if not blender_passes.has_crypto([aov]) for layer in layers]
             for layer in actual:
                 combo.addItem(layer[len(view) + 1:], layer)
             default = passes[blender_passes.default_rgba(passes)][0]
@@ -102,7 +116,7 @@ class BlenderDialog(QtWidgets.QDialog):
             aovs.uncheck_layer(passes, combo.currentData())
             combo.currentIndexChanged.connect(
                 lambda _index, picker=aovs, choices=passes, dropdown=combo:
-                picker.uncheck_layer(choices, dropdown.currentData()))
+                picker.change_rgba(choices, dropdown.currentData()))
             self.table.setCellWidget(row, 2, aovs)
             variant = VariantEdit(saved.get('variant', view), self.table)
             self.table.setCellWidget(row, 3, variant)

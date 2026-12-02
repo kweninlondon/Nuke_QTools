@@ -466,10 +466,13 @@ first; backdrop labels preserve the original view-layer capitalization.
 Each compact row provides an RGBA pass dropdown, a popup checklist for retained original AOVs,
 and an editable, unique AYON variant. Numbered CryptoMaterial, CryptoObject and
 CryptoAsset passes are selected as families (the older `Cypto` spelling is also
-recognized). The dropdown exposes actual numbered layers individually. Choices
+recognized). Cryptomatte passes are excluded from the RGBA dropdown and remain available
+in the AOV checklist. Choices
 are saved per view layer in QTools Qt preferences when **Create writes** is
 accepted; cancelled edits are discarded. The RGBA source pass starts unchecked
-in the AOV list, and changing the RGBA dropdown unticks its corresponding AOV.
+in the AOV list. Changing the RGBA dropdown rechecks the previous pass and
+unticks the new one. The AOV column takes the remaining dialog width; the other
+columns can be resized manually.
 You can explicitly recheck it to also retain the original named pass.
 Newly discovered passes start unchecked
 for a previously saved view. Missing saved RGBA passes fall back to Combined.

@@ -53,3 +53,24 @@ class BlenderWriteOptionsTests(unittest.TestCase):
         del self.knobs['standard layer name format']
         with self.assertRaisesRegex(RuntimeError, 'standard layer name format'):
             self.tool._write_options(mock.Mock(), True)
+
+    def test_changing_rgba_rechecks_old_pass_and_excludes_new_pass(self):
+        self.tool.QtCore.Qt = types.SimpleNamespace(Checked=2, Unchecked=0)
+        choices = {'Combined': ['Main_Combined'], 'Depth': ['Main_Depth'],
+                   'UV': ['Main_UV']}
+        items = []
+        for name in choices:
+            item = mock.Mock()
+            item.text.return_value = name
+            items.append(item)
+        picker = mock.Mock()
+        picker._rgba_layer = 'Main_Combined'
+        picker.list.count.return_value = len(items)
+        picker.list.item.side_effect = items.__getitem__
+        picker.uncheck_layer.side_effect = lambda passes, layer: (
+            self.tool.AovPicker.uncheck_layer(picker, passes, layer))
+        self.tool.AovPicker.change_rgba(picker, choices, 'Main_Depth')
+        items[0].setCheckState.assert_called_once_with(2)
+        items[1].setCheckState.assert_called_once_with(0)
+        items[2].setCheckState.assert_not_called()
+        self.assertEqual(picker._rgba_layer, 'Main_Depth')
