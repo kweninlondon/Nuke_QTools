@@ -464,7 +464,11 @@ View names and passes may contain underscores. `Main` and `view_default` sort
 first; backdrop labels preserve the original view-layer capitalization.
 
 Each compact row provides an RGBA pass dropdown, a popup checklist for retained original AOVs,
-and an editable, unique AYON variant. Numbered CryptoMaterial, CryptoObject and
+and an editable, unique AYON variant. The **Global AYON Variant prefix** field
+at the top left is prepended exactly as typed (include any separator yourself):
+`Character_01_` + `Main` produces `Character_01_Main`. Final variants preview
+below the table. The prefix and per-view variants are saved separately so reopening
+the dialog never doubles the prefix; leaving it empty uses the per-view variants alone. Numbered CryptoMaterial, CryptoObject and
 CryptoAsset passes are selected as families (the older `Cypto` spelling is also
 recognized). Cryptomatte passes are excluded from the RGBA dropdown and remain available
 in the AOV checklist. Choices

@@ -70,7 +70,7 @@ class BlenderDialog(QtWidgets.QDialog):
         super(BlenderDialog, self).__init__(QtWidgets.QApplication.activeWindow())
         self.setWindowModality(QtCore.Qt.ApplicationModal)
         self.setWindowTitle('Create Blender AYON Writes')
-        self.resize(1100, max(180, min(500, 135 + 34 * len(views))))
+        self.resize(1100, max(180, min(500, 205 + 34 * len(views))))
         self.views = views
         self.settings = QtCore.QSettings('QTools', 'BlenderAyonWrites')
         try:
@@ -80,6 +80,14 @@ class BlenderDialog(QtWidgets.QDialog):
         except (ValueError, TypeError):
             self.saved = {}
         layout = QtWidgets.QVBoxLayout(self)
+        prefix_row = QtWidgets.QHBoxLayout()
+        prefix_row.addWidget(QtWidgets.QLabel('Global AYON Variant prefix'))
+        self.prefix = VariantEdit(str(self.settings.value('variant_prefix_v1', '')), self)
+        self.prefix.setPlaceholderText('e.g. Character_01_')
+        self.prefix.setMaximumWidth(320)
+        prefix_row.addWidget(self.prefix)
+        prefix_row.addStretch()
+        layout.addLayout(prefix_row)
         layout.addWidget(QtWidgets.QLabel(
             'Choose the RGBA pass and check the original AOVs to retain. '
             'Numbered Cryptomatte layers are kept together.'))
@@ -123,6 +131,13 @@ class BlenderDialog(QtWidgets.QDialog):
             self.table.setRowHeight(row, 32)
             self.rows.append((view, combo, aovs, variant))
         layout.addWidget(self.table)
+        self.variant_preview = QtWidgets.QLabel()
+        self.variant_preview.setWordWrap(True)
+        layout.addWidget(self.variant_preview)
+        self.prefix.textChanged.connect(self.update_variant_preview)
+        for _view, _combo, _aovs, variant in self.rows:
+            variant.textChanged.connect(self.update_variant_preview)
+        self.update_variant_preview()
         buttons = QtWidgets.QDialogButtonBox(
             QtWidgets.QDialogButtonBox.Ok | QtWidgets.QDialogButtonBox.Cancel)
         buttons.button(QtWidgets.QDialogButtonBox.Ok).setText('Create writes')
@@ -130,21 +145,30 @@ class BlenderDialog(QtWidgets.QDialog):
         buttons.rejected.connect(self.reject)
         layout.addWidget(buttons)
 
-    def options(self):
+    def update_variant_preview(self, *_args):
+        self.variant_preview.setText('Final variants: ' + ', '.join(
+            item['variant'] for item in self.options()))
+        for _view, _combo, _aovs, variant in self.rows:
+            variant.setToolTip('Final variant: ' + self.prefix.text().strip() + variant.text().strip())
+
+    def options(self, include_prefix=True):
+        prefix = self.prefix.text().strip() if include_prefix else ''
         return [dict(view=view, rgba=combo.currentData(),
-                     aovs=aovs.selected(), variant=variant.text().strip())
+                     aovs=aovs.selected(), variant=prefix + variant.text().strip())
                 for view, combo, aovs, variant in self.rows]
 
     def validate(self):
         variants = [item['variant'] for item in self.options()]
-        if any(not re.fullmatch(r'[A-Za-z0-9_]+', value) for value in variants):
+        row_variants = [item['variant'] for item in self.options(include_prefix=False)]
+        if any(not re.fullmatch(r'[A-Za-z0-9_]+', value) for value in variants + row_variants):
             QtWidgets.QMessageBox.warning(self, 'Invalid variant',
                                          'Variants must contain letters, digits or underscores.')
             return
         if len({value.lower() for value in variants}) != len(variants):
             QtWidgets.QMessageBox.warning(self, 'Duplicate variants', 'Use a unique variant for each view layer.')
             return
-        self.saved.update({item['view']: item for item in self.options()})
+        self.saved.update({item['view']: item for item in self.options(include_prefix=False)})
+        self.settings.setValue('variant_prefix_v1', self.prefix.text().strip())
         self.settings.setValue('views_v1', json.dumps(self.saved))
         self.settings.sync()
         self.accept()

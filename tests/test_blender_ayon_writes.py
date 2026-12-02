@@ -74,3 +74,17 @@ class BlenderWriteOptionsTests(unittest.TestCase):
         items[1].setCheckState.assert_called_once_with(0)
         items[2].setCheckState.assert_not_called()
         self.assertEqual(picker._rgba_layer, 'Main_Depth')
+
+    def test_global_prefix_combines_without_changing_saved_row_variants(self):
+        dialog = mock.Mock()
+        dialog.prefix.text.return_value = 'Character_01_'
+        combo, aovs, variant = mock.Mock(), mock.Mock(), mock.Mock()
+        combo.currentData.return_value = 'Main_Combined'
+        aovs.selected.return_value = ['Depth']
+        variant.text.return_value = 'Main'
+        dialog.rows = [('Main', combo, aovs, variant)]
+        options = self.tool.BlenderDialog.options
+        self.assertEqual(options(dialog)[0]['variant'], 'Character_01_Main')
+        self.assertEqual(options(dialog, include_prefix=False)[0]['variant'], 'Main')
+        dialog.prefix.text.return_value = ''
+        self.assertEqual(options(dialog)[0]['variant'], 'Main')
