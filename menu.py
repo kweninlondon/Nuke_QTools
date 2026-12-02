@@ -111,6 +111,11 @@ utilities_menu.addCommand(
 )
 
 utilities_menu.addCommand(
+    "Create Blender AYON Writes",
+    "from qtools import blender_ayon_writes; blender_ayon_writes.create_writes()",
+)
+
+utilities_menu.addCommand(
     "Switch EXR ↔ MOV (AYON)",
     "from qtools import ayon_read_swap; ayon_read_swap.show_dialog()",
 )

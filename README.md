@@ -454,3 +454,30 @@ and plug-ins must also be available to the receiving artist.
 
 Do not add personal Nuke preferences, caches, renders, or sensitive production
 data to this repository.
+
+## Create Blender AYON Writes
+
+Launch Nuke through AYON, select one Blender multilayer render source, and use
+**QTools > Utilities > Create Blender AYON Writes**. Source layers should use
+`ViewLayer_AOV` names, including a `Combined` (or `Combine`) pass for each view.
+View names and passes may contain underscores. `Main` and `view_default` sort
+first; backdrop labels preserve the original view-layer capitalization.
+
+Each row provides an RGBA pass dropdown, checkboxes for retained original AOVs,
+and an editable, unique AYON variant. Numbered CryptoMaterial, CryptoObject and
+CryptoAsset passes are selected as families (the older `Cypto` spelling is also
+recognized). The dropdown exposes actual numbered layers individually. Choices
+are saved per view layer in QTools Qt preferences when **Create writes** is
+accepted; cancelled edits are discarded. Newly discovered passes start unchecked
+for a previously saved view. Missing saved RGBA passes fall back to Combined.
+
+The tool creates horizontally linked dots with a Shuffle2, an applied portable
+Channel Rules group and an AYON Render Write below each view-layer backdrop.
+RGBA is always retained; checked AOVs preserve their original names. Exact layer
+allowlists isolate the view, including when view names overlap. Writes output
+EXR with all retained channels. Without Cryptomatte, other AYON output defaults
+are preserved. With Cryptomatte selected, writes use 32-bit float, all metadata,
+full layer names and lossless ZIP1 compression. Source metadata flows through the
+native processing nodes. This prepares publishable writes; publishing remains
+an AYON action. Node creation is one undoable operation, and failures remove the
+new graph and report the error.
