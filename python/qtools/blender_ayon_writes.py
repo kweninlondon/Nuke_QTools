@@ -9,11 +9,59 @@ from qtools import blender_passes, multi_layer_remove, channel_rules_runtime
 QtCore, QtWidgets = ayon.QtCore, ayon.QtWidgets
 
 
+class VariantEdit(QtWidgets.QLineEdit):
+    """Keep text editing shortcuts inside the dialog rather than Nuke."""
+    def event(self, event):
+        if event.type() == QtCore.QEvent.ShortcutOverride:
+            event.accept()
+            return True
+        return super(VariantEdit, self).event(event)
+
+
+class AovPicker(QtWidgets.QToolButton):
+    """Single-line summary with a persistent popup checklist."""
+    def __init__(self, passes, selected, parent=None):
+        super(AovPicker, self).__init__(parent)
+        self.setPopupMode(QtWidgets.QToolButton.InstantPopup)
+        self.setSizePolicy(QtWidgets.QSizePolicy.Expanding, QtWidgets.QSizePolicy.Preferred)
+        menu = QtWidgets.QMenu(self)
+        self.list = QtWidgets.QListWidget(menu)
+        self.list.setMinimumWidth(260)
+        self.list.setFixedHeight(min(300, 28 * len(passes) + 8))
+        for aov in passes:
+            item = QtWidgets.QListWidgetItem(aov)
+            item.setFlags(item.flags() | QtCore.Qt.ItemIsUserCheckable)
+            item.setCheckState(QtCore.Qt.Checked if aov in selected else QtCore.Qt.Unchecked)
+            self.list.addItem(item)
+        action = QtWidgets.QWidgetAction(menu)
+        action.setDefaultWidget(self.list)
+        menu.addAction(action)
+        self.setMenu(menu)
+        self.list.itemChanged.connect(self.update_summary)
+        self.update_summary()
+
+    def selected(self):
+        return [self.list.item(i).text() for i in range(self.list.count())
+                if self.list.item(i).checkState() == QtCore.Qt.Checked]
+
+    def update_summary(self, *_args):
+        summary = ', '.join(self.selected()) or 'None'
+        self.setText(summary)
+        self.setToolTip(summary)
+
+    def uncheck_layer(self, passes, layer):
+        for i in range(self.list.count()):
+            item = self.list.item(i)
+            if layer in passes[item.text()]:
+                item.setCheckState(QtCore.Qt.Unchecked)
+
+
 class BlenderDialog(QtWidgets.QDialog):
     def __init__(self, views):
-        super(BlenderDialog, self).__init__()
+        super(BlenderDialog, self).__init__(QtWidgets.QApplication.activeWindow())
+        self.setWindowModality(QtCore.Qt.ApplicationModal)
         self.setWindowTitle('Create Blender AYON Writes')
-        self.resize(950, 580)
+        self.resize(1100, max(180, min(500, 135 + 34 * len(views))))
         self.views = views
         self.settings = QtCore.QSettings('QTools', 'BlenderAyonWrites')
         try:
@@ -30,6 +78,8 @@ class BlenderDialog(QtWidgets.QDialog):
         self.table.setHorizontalHeaderLabels(
             ['View Layer', 'RGBA shuffle', 'AOVs', 'AYON Variant'])
         self.table.horizontalHeader().setSectionResizeMode(QtWidgets.QHeaderView.Stretch)
+        self.table.setEditTriggers(QtWidgets.QAbstractItemView.NoEditTriggers)
+        self.table.verticalHeader().setVisible(False)
         self.rows = []
         for row, (view, passes) in enumerate(views.items()):
             saved = self.saved.get(view, {})
@@ -47,17 +97,17 @@ class BlenderDialog(QtWidgets.QDialog):
             index = combo.findData(saved.get('rgba', default))
             combo.setCurrentIndex(index if index >= 0 else combo.findData(default))
             self.table.setCellWidget(row, 1, combo)
-            aovs = QtWidgets.QListWidget()
-            for aov in passes:
-                item = QtWidgets.QListWidgetItem(aov)
-                item.setFlags(item.flags() | QtCore.Qt.ItemIsUserCheckable)
-                item.setCheckState(QtCore.Qt.Checked if aov in saved.get('aovs', list(passes))
-                                   else QtCore.Qt.Unchecked)
-                aovs.addItem(item)
+            aovs = AovPicker(passes, saved.get('aovs', list(passes)), self.table)
+            # The shuffled pass already exists in RGBA; avoid duplicating it by default.
+            aovs.uncheck_layer(passes, combo.currentData())
+            combo.currentIndexChanged.connect(
+                lambda _index, picker=aovs, choices=passes, dropdown=combo:
+                picker.uncheck_layer(choices, dropdown.currentData()))
             self.table.setCellWidget(row, 2, aovs)
-            self.table.setItem(row, 3, QtWidgets.QTableWidgetItem(saved.get('variant', view)))
-            self.table.setRowHeight(row, 170)
-            self.rows.append((view, combo, aovs))
+            variant = VariantEdit(saved.get('variant', view), self.table)
+            self.table.setCellWidget(row, 3, variant)
+            self.table.setRowHeight(row, 32)
+            self.rows.append((view, combo, aovs, variant))
         layout.addWidget(self.table)
         buttons = QtWidgets.QDialogButtonBox(
             QtWidgets.QDialogButtonBox.Ok | QtWidgets.QDialogButtonBox.Cancel)
@@ -68,10 +118,8 @@ class BlenderDialog(QtWidgets.QDialog):
 
     def options(self):
         return [dict(view=view, rgba=combo.currentData(),
-                     aovs=[aovs.item(i).text() for i in range(aovs.count())
-                           if aovs.item(i).checkState() == QtCore.Qt.Checked],
-                     variant=self.table.item(row, 3).text().strip())
-                for row, (view, combo, aovs) in enumerate(self.rows)]
+                     aovs=aovs.selected(), variant=variant.text().strip())
+                for view, combo, aovs, variant in self.rows]
 
     def validate(self):
         variants = [item['variant'] for item in self.options()]
@@ -98,6 +146,7 @@ def _write_options(group, crypto):
         if crypto:
             for knob, value in (('datatype', '32 bit float'), ('metadata', 'all metadata'),
                                 ('write_full_layer_names', True),
+                                ('standard layer name format', True),
                                 ('compression', 'Zip (1 scanline)')):
                 if knob not in write.knobs():
                     raise RuntimeError('Write is missing required EXR setting: ' + knob)
@@ -167,7 +216,7 @@ def create_writes():
             _write_options(write, crypto)
             write.setXYpos(int(x - write.screenWidth() / 2), y + 330)
             nuke.nodes.BackdropNode(xpos=x - 140, ypos=y - 150,
-                                    bdwidth=280, bdheight=430, label=view,
+                                    bdwidth=280, bdheight=430, label=view, appearance='Border',
                                     note_font_size=32, tile_color=0x669999FF)
             created.append(write)
     except Exception as error:
