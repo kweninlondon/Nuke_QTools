@@ -89,6 +89,7 @@ SETTING_FIX_DOT_NAME = "fix_dot_name"
 SETTING_USE_COLOUR = "create_dot_use_colour"
 SETTING_REPLACE_UNDERSCORES = "create_dot_replace_underscores"
 SETTING_CREATE_POSTAGE_STAMP = "create_postage_stamp_after_dot"
+SETTING_USE_FRAME_NAME = "create_dot_use_frame_name"
 CONNECTOR_LABEL_WRAP_LENGTH = 15
 READ_DOT_SEARCH_DEPTH = 6
 READ_DOT_COLLISION_PADDING = 20
@@ -824,11 +825,11 @@ def _create_postage_stamps(sources):
     return created_stamps
 
 
-def _create_stamp_in_source_dot_tree(source):
+def _create_stamp_in_source_dot_tree(source, target_position=None, frame_new=True):
     """Insert a From Dot's stamp into its existing downstream connections."""
     label = _clean_text(source["label"].value())
     if not re.match(r"^from(?:\s|$)", label, re.I):
-        return _create_postage_stamp(source)
+        return _create_postage_stamp(source, target_position=target_position, frame_new=frame_new)
 
     # Existing connector stamps and Viewers are references, not branches to
     # insert into. Capture connections before creating the new node.
@@ -837,7 +838,7 @@ def _create_stamp_in_source_dot_tree(source):
         if node.Class() not in {"PostageStamp", "Viewer"}
     ]
     if not connections:
-        return _create_postage_stamp(source)
+        return _create_postage_stamp(source, target_position=target_position, frame_new=frame_new)
 
     undo = nuke.Undo()
     undo.begin("Insert Postage Stamp Connector")
@@ -864,7 +865,8 @@ def _create_stamp_in_source_dot_tree(source):
         for destination, index in connections:
             destination.setInput(index, stamp)
             rewired.append((destination, index))
-        nuke.zoomToFitSelected()
+        if frame_new:
+            nuke.zoomToFitSelected()
         return stamp
     except Exception as error:
         for destination, index in reversed(rewired):
@@ -1078,6 +1080,7 @@ class DotNameDialog(QtWidgets.QDialog):
         super(DotNameDialog, self).__init__(parent)
 
         self._source = source
+        self._use_frame_name_selected = _setting_bool(SETTING_USE_FRAME_NAME, True)
         self.setWindowTitle("Enter Dot name")
 
         layout = QtWidgets.QVBoxLayout(self)
@@ -1094,7 +1097,7 @@ class DotNameDialog(QtWidgets.QDialog):
         ])
         self.prefix_field.setCurrentText("None")
         self.prefix_field.setMinimumWidth(150)
-        self.rules_button = QtWidgets.QPushButton("Edit rules...")
+        self.rules_button = QtWidgets.QPushButton("Edit naming & colour rules...")
         prefix_layout.addWidget(self.prefix_field)
         prefix_layout.addWidget(self.rules_button)
         prefix_layout.addStretch()
@@ -1107,9 +1110,6 @@ class DotNameDialog(QtWidgets.QDialog):
         self.name_field.setMinimumWidth(560)
         self.frame_name_button = QtWidgets.QPushButton(
             "Use frame name"
-        )
-        self.frame_name_button.setToolTip(
-            "Replace the Dot name with the Read filename without its frame token."
         )
         name_layout.addWidget(self.name_field)
         name_layout.addWidget(self.frame_name_button)
@@ -1160,7 +1160,7 @@ class DotNameDialog(QtWidgets.QDialog):
         layout.addWidget(buttons)
 
         self.frame_name_button.clicked.connect(
-            self._use_frame_name
+            self._toggle_name_source
         )
         self.rules_button.clicked.connect(self._edit_rules)
         self.replace_underscores_checkbox.toggled.connect(
@@ -1170,7 +1170,7 @@ class DotNameDialog(QtWidgets.QDialog):
         buttons.rejected.connect(self.reject)
 
         self._auto_prefix()
-        self._apply_rule_removals()
+        self._load_name_source()
         # Rule removals can leave separators at the beginning of the proposed
         # name. Trim them only during initial population so subsequent spaces
         # deliberately entered by the user are left alone.
@@ -1178,15 +1178,29 @@ class DotNameDialog(QtWidgets.QDialog):
         self.name_field.selectAll()
         self.name_field.setFocus()
 
-    def _use_frame_name(self):
-        """Load the filename and apply the matched rule's removals."""
-        frame_name = _read_frame_name(self._source)
-        rule = connector_rules.matching_rule(frame_name)
-        removals = rule.get("remove", "") if rule is not None else ""
-        frame_name = connector_rules.apply_name_removals(frame_name, removals)
-        if self.replace_underscores_checkbox.isChecked():
-            frame_name = frame_name.replace("_", " ")
-        self.name_field.setText(frame_name.lstrip())
+    def _toggle_name_source(self):
+        """Switch naming sources and remember the last choice."""
+        self._use_frame_name_selected = not self._use_frame_name_selected
+        self._load_name_source()
+        settings = _settings()
+        settings.setValue(SETTING_USE_FRAME_NAME, self._use_frame_name_selected)
+        settings.sync()
+
+    def _load_name_source(self):
+        """Populate the chosen name and offer the other source on the button."""
+        name = self._source.name()
+        if self._use_frame_name_selected:
+            name = _read_frame_name(self._source) or name
+        self.name_field.setText(name)
+        self._apply_rule_removals()
+        self.name_field.setText(self.name_field.text().lstrip())
+        self.frame_name_button.setText(
+            "Use node name" if self._use_frame_name_selected else "Use frame name"
+        )
+        self.frame_name_button.setToolTip(
+            "Switch between the node name and filename without its frame token. "
+            "The last choice is remembered for the next run."
+        )
 
     def _auto_prefix(self):
         """Populate the prefix from the first filename rule match."""
@@ -2134,6 +2148,7 @@ def _create_from_chosen_source(
     ):
         dot = _nearby_from_dot(source)
         create_postage_stamp = True
+        created_dot = dot is None
 
         if dot is None:
             dot, create_postage_stamp = _create_named_read_dot(source)
@@ -2143,6 +2158,13 @@ def _create_from_chosen_source(
 
         if not create_postage_stamp:
             return dot
+
+        if created_dot:
+            return _create_stamp_in_source_dot_tree(
+                dot,
+                target_position=target_position,
+                frame_new=frame_new
+            )
 
         return _create_postage_stamp(
             dot,

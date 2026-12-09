@@ -921,7 +921,7 @@ class ConnectorCleanupDialog(QtWidgets.QDialog):
         self.recolour_checkbox.setToolTip(
             "Use the first name word as the colour code when applying cleanup."
         )
-        edit_rules_button = QtWidgets.QPushButton("Edit colour rules...")
+        edit_rules_button = QtWidgets.QPushButton("Edit naming & colour rules...")
         edit_rules_button.setToolTip(
             "Edit filename searches, generated prefixes and Nuke tile colours."
         )

@@ -187,7 +187,7 @@ class RuleEditorDialog(QtWidgets.QDialog):
 
     def __init__(self, parent=None):
         super(RuleEditorDialog, self).__init__(parent)
-        self.setWindowTitle("Connector colour rules")
+        self.setWindowTitle("Connector naming & colour rules")
         self.resize(900, 420)
         layout = QtWidgets.QVBoxLayout(self)
         layout.addWidget(QtWidgets.QLabel(
@@ -198,6 +198,8 @@ class RuleEditorDialog(QtWidgets.QDialog):
             "Prefix and Colour are ignored for these global rules."
         ))
         self.table = QtWidgets.QTableWidget(0, 4)
+        self.table.setSelectionBehavior(QtWidgets.QAbstractItemView.SelectRows)
+        self.table.setSelectionMode(QtWidgets.QAbstractItemView.SingleSelection)
         self.table.setHorizontalHeaderLabels(
             ["Name search", "Prefix", "Remove", "Colour"]
         )
@@ -218,9 +220,15 @@ class RuleEditorDialog(QtWidgets.QDialog):
         row_buttons = QtWidgets.QHBoxLayout()
         add_button = QtWidgets.QPushButton("Add rule")
         remove_button = QtWidgets.QPushButton("Remove selected")
+        self.up_button = QtWidgets.QPushButton("↑ Up")
+        self.down_button = QtWidgets.QPushButton("↓ Down")
+        self.up_button.setToolTip("Move the selected rule earlier in the matching order.")
+        self.down_button.setToolTip("Move the selected rule later in the matching order.")
         defaults_button = QtWidgets.QPushButton("Restore defaults")
         row_buttons.addWidget(add_button)
         row_buttons.addWidget(remove_button)
+        row_buttons.addWidget(self.up_button)
+        row_buttons.addWidget(self.down_button)
         row_buttons.addWidget(defaults_button)
         row_buttons.addStretch()
         layout.addLayout(row_buttons)
@@ -231,12 +239,47 @@ class RuleEditorDialog(QtWidgets.QDialog):
         layout.addWidget(buttons)
         add_button.clicked.connect(lambda: self._add_rule({}))
         remove_button.clicked.connect(self._remove_selected)
+        self.up_button.clicked.connect(lambda: self._move_selected(-1))
+        self.down_button.clicked.connect(lambda: self._move_selected(1))
+        self.table.itemSelectionChanged.connect(self._update_move_buttons)
         defaults_button.clicked.connect(self._restore_defaults)
         buttons.accepted.connect(self._save)
         buttons.rejected.connect(self.reject)
 
         for rule in rules():
             self._add_rule(rule)
+        self._update_move_buttons()
+
+    def _update_move_buttons(self):
+        rows = {index.row() for index in self.table.selectedIndexes()}
+        row = next(iter(rows)) if len(rows) == 1 else -1
+        self.up_button.setEnabled(row > 0)
+        self.down_button.setEnabled(0 <= row < self.table.rowCount() - 1)
+
+    def _move_selected(self, direction):
+        """Swap the selected rule with its neighbour, including its colour."""
+        rows = {index.row() for index in self.table.selectedIndexes()}
+        if len(rows) != 1:
+            return
+        row = next(iter(rows))
+        target = row + direction
+        if not 0 <= target < self.table.rowCount():
+            return
+        for column in range(3):
+            current = self.table.takeItem(row, column)
+            neighbour = self.table.takeItem(target, column)
+            self.table.setItem(row, column, neighbour)
+            self.table.setItem(target, column, current)
+        current_button = self.table.cellWidget(row, 3)
+        target_button = self.table.cellWidget(target, 3)
+        current_colour = int(current_button.property("nuke_colour"))
+        target_colour = int(target_button.property("nuke_colour"))
+        current_button.setProperty("nuke_colour", target_colour)
+        target_button.setProperty("nuke_colour", current_colour)
+        self._style_colour_button(current_button, target_colour)
+        self._style_colour_button(target_button, current_colour)
+        self.table.selectRow(target)
+        self._update_move_buttons()
 
     def _add_rule(self, rule):
         row = self.table.rowCount()
