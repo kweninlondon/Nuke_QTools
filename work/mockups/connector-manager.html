@@ -1,0 +1,65 @@
+<div id="connector-mock" class="viz-dotted-background">
+<style>
+#connector-mock {padding:16px 0;font-family:Arial,sans-serif;font-size:14px;color-scheme:light dark}
+#connector-mock .window {background:light-dark(#ededed,#303030);color:light-dark(#252525,#ddd);border:1px solid light-dark(#bbb,#565656);border-radius:7px;overflow:hidden}
+#connector-mock header {padding:16px;display:flex;justify-content:space-between;align-items:center;background:light-dark(#ddd,#393939)}
+#connector-mock h2 {font-size:16px;font-weight:500;margin:0}
+#connector-mock button,#connector-mock select,#connector-mock input[type=text] {font:inherit;color:inherit;background:light-dark(#fafafa,#414141);border:1px solid light-dark(#aaa,#626262);border-radius:3px;padding:7px 10px}
+#connector-mock button {cursor:pointer}
+#connector-mock nav {display:flex;flex-wrap:wrap;gap:6px;padding:14px 16px 0}
+#connector-mock button[aria-selected=true],#connector-mock .primary {background:light-dark(#dbad71,#986329);color:light-dark(#242424,#fff);border-color:light-dark(#ba894c,#c28a44)}
+#connector-mock main {padding:16px;min-height:330px}
+#connector-mock p {margin:0 0 16px;line-height:1.5}
+#connector-mock small {font-size:12px;color:light-dark(#5b5b5b,#bbb)}
+#connector-mock .row {display:grid;grid-template-columns:24px minmax(0,1fr) minmax(140px,1fr);gap:10px;align-items:start;padding:14px 0;border-bottom:1px solid light-dark(#ccc,#4b4b4b)}
+#connector-mock .row b {display:block;font-weight:500;margin-bottom:6px}
+#connector-mock .row small {display:block;line-height:1.5}
+#connector-mock .row input[type=text],#connector-mock .row select {width:100%;box-sizing:border-box}
+#connector-mock .toolbar {display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin-bottom:4px}
+#connector-mock .toolbar label {display:flex;gap:6px;align-items:center}
+#connector-mock .preview {padding:12px 0;line-height:1.7}
+#connector-mock footer {padding:14px 16px;border-top:1px solid light-dark(#bbb,#555);display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+#connector-mock footer span {flex:1}
+#connector-mock [hidden] {display:none!important}
+@media(max-width:500px) {#connector-mock .row {grid-template-columns:24px minmax(0,1fr)} #connector-mock .row>div:last-child {grid-column:2} #connector-mock main{min-height:430px}}
+</style>
+<div class="window">
+<header><h2>Connector Manager</h2><small>Design preview · example data</small></header>
+<nav aria-label="Connector tasks" role="tablist">
+<button role="tab" aria-selected="true" data-view="names">Fix names &amp; colours</button>
+<button role="tab" aria-selected="false" data-view="plugin">Convert plugin Stamps</button>
+<button role="tab" aria-selected="false" data-view="sources">Consolidate sources</button>
+</nav>
+<main>
+<section data-panel="names">
+<p>Review the proposed names for each connected From / To group.</p>
+<div class="toolbar"><label><input type="checkbox" checked> Apply colours from rules</label><button data-local="rules">Naming &amp; colour rules…</button></div>
+<div class="row"><input type="checkbox" checked aria-label="Apply formatting fix"><div><b>Formatting fix</b><small>Dot7: “plate” · 4 outputs</small></div><div><b>From PLATE → To PLATE</b><small>One shared name; no decision needed</small></div></div>
+<div class="row"><input type="checkbox" aria-label="Apply conflicting name resolution"><div><b>Names disagree</b><small>Dot12: “CG” · outputs: “BEAUTY”</small></div><div><select aria-label="Choose shared name"><option>BEAUTY</option><option>CG</option></select><small>Use this name for the whole group</small></div></div>
+<div class="row"><input type="checkbox" aria-label="Apply shared name fix"><div><b>Shared name: PLATE</b><small>2 different source Dots</small></div><div><input type="text" value="PLATE background" aria-label="Unique connector name"><small>Rename here; merge in Consolidate sources</small></div></div>
+<div class="row"><input type="checkbox" aria-label="Apply missing name"><div><b>Missing name</b><small>Dot23 · 2 outputs</small></div><div><input type="text" placeholder="Enter shared name" aria-label="Missing shared name"></div></div>
+</section>
+<section data-panel="plugin" hidden>
+<p>Replace third-party Stamps nodes with native Nuke connectors.</p>
+<div class="row"><input type="checkbox" checked aria-label="Convert plate stamps"><div><b>PLATE · Anchor1</b><small>1 Anchor + 4 Wired Stamps</small></div><div><b>1 From Dot + 4 PostageStamps</b><small>Preserve downstream connections</small></div></div>
+<div class="row"><input type="checkbox" checked aria-label="Convert CG stamps"><div><b>CG · Anchor2</b><small>1 Anchor + 6 Wired Stamps</small></div><div><b>1 From Dot + 6 PostageStamps</b><small>Original plugin nodes removed</small></div></div>
+<div class="preview"><b>Needs attention</b><br>WiredStamp19 — Anchor not found. Left unchanged.</div>
+</section>
+<section data-panel="sources" hidden>
+<p>Choose one source to keep, then review the connections that will move.</p>
+<div class="toolbar"><label>Find <select id="source-mode"><option value="reads">Duplicate Reads</option><option value="dots">From Dots sharing a name</option></select></label><small>Proposed new feature</small></div>
+<div class="row"><input type="checkbox" checked aria-label="Consolidate source group"><div><b id="source-title">plate_main.exr · 3 Reads</b><small id="source-description">Same file and Read settings</small></div><div><select id="keep-source" aria-label="Source to keep"><option>Keep Read12</option><option>Keep Read18</option><option>Keep Read24</option></select><small>Keep this source node</small></div></div>
+<div class="preview" aria-live="polite"><b>Proposed result</b><br><span id="source-result">Keep Read12 → one From Dot → PostageStamps at the other 2 Read locations.</span><br><small>7 downstream connections preserved.</small></div>
+<details><summary>Review affected connections</summary><div class="preview">Read18 → Grade4, Merge2<br>Read24 → Transform3, Grade8, Merge7, Blur2, Switch1</div></details>
+</section>
+</main>
+<footer><span id="selected-count" aria-live="polite">1 group checked</span><button id="uncheck">Uncheck all</button><button class="primary" id="apply">Apply 1 label fix</button></footer>
+</div>
+<script>
+(()=>{const root=document.getElementById('connector-mock');let active='names';const counts=()=>{const n=root.querySelector('[data-panel="'+active+'"]').querySelectorAll('input[type=checkbox][aria-label]:checked').length;root.querySelector('#selected-count').textContent=n+' group'+(n===1?'':'s')+' checked';root.querySelector('#apply').textContent=active==='names'?'Apply '+n+' label fix'+(n===1?'':'es'):active==='plugin'?'Convert '+n+' Anchor groups':'Review '+n+' consolidation';};
+root.querySelectorAll('[data-view]').forEach(b=>b.onclick=()=>{active=b.dataset.view;root.querySelectorAll('[data-view]').forEach(t=>t.setAttribute('aria-selected',String(t===b)));root.querySelectorAll('[data-panel]').forEach(p=>p.hidden=p.dataset.panel!==active);counts();});
+root.querySelectorAll('input[type=checkbox]').forEach(c=>c.onchange=counts);root.querySelector('#uncheck').onclick=()=>{root.querySelector('[data-panel="'+active+'"]').querySelectorAll('input[aria-label]').forEach(c=>{if(c.type==='checkbox')c.checked=false;});counts();};
+const mode=root.querySelector('#source-mode'),keep=root.querySelector('#keep-source');function source(){const reads=mode.value==='reads';root.querySelector('#source-title').textContent=reads?'plate_main.exr · 3 Reads':'From PLATE · 3 source Dots';root.querySelector('#source-description').textContent=reads?'Same file and Read settings':'Compare upstream footage before merging';keep.innerHTML=(reads?['Read12','Read18','Read24']:['Dot7 / Read12','Dot19 / Read18','Dot31 / Read24']).map(n=>'<option>Keep '+n+'</option>').join('');result();}function result(){root.querySelector('#source-result').textContent=keep.value+(mode.value==='reads'?' → one From Dot → PostageStamps at the other 2 Read locations.':' → reconnect outputs from the other 2 From Dots to this source.');}mode.onchange=source;keep.onchange=result;
+root.querySelector('#apply').onclick=()=>{root.querySelector('#selected-count').textContent='Preview only — no Nuke nodes changed';};root.querySelector('[data-local="rules"]').onclick=()=>{root.querySelector('#selected-count').textContent='Opens the existing naming & colour rules editor';};})();
+</script>
+</div>

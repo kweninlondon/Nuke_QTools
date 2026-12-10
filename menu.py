@@ -162,7 +162,7 @@ experiment_menu.addCommand(
 script_cleanup_menu = qtools_menu.addMenu("Script Cleanup")
 
 script_cleanup_menu.addCommand(
-    "Dot Note clean up",
+    "Replace Labeled Dots with Sticky Notes",
     "from qtools import dot_note_cleanup; "
     "dot_note_cleanup.clean_up_selected_dots()",
 )
