@@ -1081,21 +1081,15 @@ def _retarget_nodes(targets, source):
 class DotNameControls:
     """Shared Alt+Y fields for a single connector or a batch review row."""
 
-    def _build_fields(self, source):
+    def _build_fields(self, source=None):
         self._source = source
         self._use_frame_name_selected = _setting_bool(SETTING_USE_FRAME_NAME, True)
         self.prefix_field = QtWidgets.QComboBox()
         self.prefix_field.setEditable(True)
-        self.prefix_field.addItem("None")
-        self.prefix_field.addItems([
-            rule["prefix"] for rule in connector_rules.rules()
-            if rule.get("search", "").strip() and rule["prefix"]
-        ])
+        self._populate_prefixes()
         self.prefix_field.setCurrentText("None")
         self.prefix_field.setMinimumWidth(150)
-        self.name_field = QtWidgets.QLineEdit(
-            source.name()
-        )
+        self.name_field = QtWidgets.QLineEdit()
         self.frame_name_button = QtWidgets.QPushButton(
             "Use frame name"
         )
@@ -1121,8 +1115,17 @@ class DotNameControls:
         self.replace_underscores_checkbox.toggled.connect(
             self._apply_rule_removals
         )
-        self._auto_prefix()
-        self._load_name_source()
+        if source is not None:
+            self._auto_prefix()
+            self._load_name_source()
+
+    def _populate_prefixes(self):
+        self.prefix_field.clear()
+        self.prefix_field.addItem("None")
+        self.prefix_field.addItems([
+            rule["prefix"] for rule in connector_rules.rules()
+            if rule.get("search", "").strip() and rule["prefix"]
+        ])
 
     def _toggle_name_source(self):
         """Switch naming sources and remember the last choice."""
@@ -1267,12 +1270,7 @@ class DotNameDialog(DotNameControls, QtWidgets.QDialog):
         """Edit shared rules and refresh the available prefixes."""
         connector_rules.edit_rules(self)
         current = self.prefix_field.currentText()
-        self.prefix_field.clear()
-        self.prefix_field.addItem("None")
-        self.prefix_field.addItems([
-            rule["prefix"] for rule in connector_rules.rules()
-            if rule.get("search", "").strip() and rule["prefix"]
-        ])
+        self._populate_prefixes()
         self.prefix_field.setCurrentText(current)
         self._apply_rule_removals()
 
@@ -1392,6 +1390,26 @@ def _create_named_read_dot(source):
     return dot, create_postage_stamp
 
 
+def _tool_button(filename, title):
+    button = QtWidgets.QPushButton()
+    size = button.sizeHint().height()
+    button.setFixedSize(size, size)
+    path = os.path.join(os.path.dirname(__file__), "..", "..", "icons", filename)
+    button.setIcon(QtGui.QIcon(os.path.abspath(path)))
+    button.setIconSize(QtCore.QSize(size - 8, size - 8))
+    button.setToolTip(title)
+    button.setAccessibleName(title)
+    button.setAutoDefault(False)
+    return button
+
+
+def frame_node(node):
+    """Use the same graph selection and framing from both connector windows."""
+    _deselect_all()
+    node.setSelected(True)
+    nuke.zoomToFitSelected()
+
+
 class SourceSelectionDialog(QtWidgets.QDialog):
     """
     Searchable source-selection window.
@@ -1434,33 +1452,11 @@ class SourceSelectionDialog(QtWidgets.QDialog):
         layout = QtWidgets.QVBoxLayout(self)
 
         title_layout = QtWidgets.QHBoxLayout()
-        self.cleanup_button = QtWidgets.QPushButton()
-        cleanup_button_size = self.cleanup_button.sizeHint().height()
-        self.cleanup_button.setFixedSize(
-            cleanup_button_size,
-            cleanup_button_size
-        )
-        broom_icon_path = os.path.abspath(
-            os.path.join(
-                os.path.dirname(__file__),
-                "..",
-                "..",
-                "icons",
-                "connector_cleanup.svg"
-            )
-        )
-        self.cleanup_button.setIcon(QtGui.QIcon(broom_icon_path))
-        self.cleanup_button.setIconSize(
-            QtCore.QSize(
-                cleanup_button_size - 8,
-                cleanup_button_size - 8
-            )
-        )
-        self.cleanup_button.setToolTip(
-            "Close this source picker and open Connector Label clean up."
-        )
-        self.cleanup_button.setAccessibleName("Open connector cleanup")
+        self.cleanup_button = _tool_button("connector_cleanup.svg", "Open Connector Label clean up")
+        self.setup_button = _tool_button("postage_stamp_setup.svg", "Open Postage Stamp Setup")
         title_layout.addWidget(self.cleanup_button)
+        title_layout.addWidget(self.setup_button)
+        self.setup_button.clicked.connect(self._open_setup)
         title_layout.addWidget(QtWidgets.QLabel("Select the source:"))
         title_layout.addStretch()
         title_layout.addWidget(QtWidgets.QLabel("Show:"))
@@ -1542,7 +1538,7 @@ class SourceSelectionDialog(QtWidgets.QDialog):
         layout.addWidget(self.list_widget)
 
         button_layout = QtWidgets.QHBoxLayout()
-        self.show_node_button = QtWidgets.QPushButton("Show")
+        self.show_node_button = QtWidgets.QPushButton("Frame Node")
         self.show_node_button.setEnabled(False)
         self.show_node_button.setToolTip(
             "Select and frame the highlighted source in the Node Graph."
@@ -1767,12 +1763,16 @@ class SourceSelectionDialog(QtWidgets.QDialog):
         if source is None:
             return
 
-        _deselect_all()
-        source.setSelected(True)
-        nuke.zoomToFitSelected()
+        frame_node(source)
         self._show_was_used = True
 
         self.search_field.setFocus()
+
+    def _open_setup(self):
+        from qtools import read_cleanup_ui
+
+        self.reject()
+        QtCore.QTimer.singleShot(0, lambda: read_cleanup_ui.show_setup(on_close=self._reopen))
 
     def _open_connector_cleanup(self):
         """Close this picker, then open the modeless cleanup window."""

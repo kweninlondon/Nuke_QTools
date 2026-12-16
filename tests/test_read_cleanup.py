@@ -90,6 +90,7 @@ class Graph:
         return self.add("Read", **dict(defaults, **kw))
 
     def root(self): return self
+    def knobs(self): return {}
 
     def allNodes(self, kind=None, **kwargs):
         return [n for n in self.graph if not kind or n.kind == kind]
@@ -111,6 +112,8 @@ class ReadTests(unittest.TestCase):
                 sys.modules.pop("qtools." + name, None)
             self.m = importlib.import_module("qtools.read_cleanup")
         self.m.stamps._setting_bool = lambda key, default: default
+        self.m.create_backdrop._settings = lambda: types.SimpleNamespace(
+            value=lambda key, default: default)
         self.m.connector_rules.rules = lambda: [
             dict(search="Blood", prefix="ELEMENT", colour=123)
         ]
@@ -184,6 +187,27 @@ class ReadTests(unittest.TestCase):
         self.assertFalse(g.allNodes("BackdropNode"))
         self.assertFalse(self.m.scan()[0])
 
+    def test_fallback_uses_backdrop_palette_and_families_without_colouring_dots(self):
+        g = self.g
+        bd = self.m.create_backdrop
+        bd._settings = lambda: types.SimpleNamespace(
+            value=lambda key, default: "Vivid" if key == "palette" else default)
+        bd._family_registry = lambda: {"dmp": 0x8844AAFF}
+        self.m.connector_rules.rules = lambda: [dict(search="cg", prefix="CG", colour=0)]
+        for i in range(3):
+            read = g.read(file=str(i))
+            g.add("Merge", inputs=[g.add("Grade", inputs=[read])])
+        rows, links, _ = self.m.scan()
+        plans = [self.m.Proposal(row, prefix, "Test", 0)
+                 for row, prefix in zip(rows, ("CG", "DMP", ""))]
+        self.m.apply(plans, links)
+        colours = {n["label"].value(): n["tile_color"].value()
+                   for n in g.allNodes("BackdropNode")}
+        self.assertEqual(colours["DMP"], 0x8844AAFF)
+        for title in ("CG", "No prefix"):
+            self.assertEqual(colours[title], bd._packed_colour(bd.automatic_rgb(title, "Vivid")))
+        self.assertTrue(all(d["tile_color"].value() == 0 for d in g.allNodes("Dot")))
+
     def test_variants_and_duplicate_layout(self):
         g = self.g
         variants = [g.read(raw=True), g.read(first=1), g.read(colorspace="sRGB"),
@@ -207,8 +231,40 @@ class ReadTests(unittest.TestCase):
         self.assertEqual([n.input(0).x for n in g.allNodes("Grade")], list(range(0, 600, 100)))
         bd, = g.allNodes("BackdropNode")
         self.assertEqual(bd["tile_color"].value(), 123)
+        for note, row in zip(g.allNodes("StickyNote"), rows[1:]):
+            read = row.reads[0]
+            self.assertEqual(note.x + note.screenWidth() // 2, read.x + read.screenWidth() // 2)
+            self.assertEqual(note.y + note.screenHeight() + 20, read.y)
+            self.assertGreaterEqual(note.y, bd.y + 62)
+        bottom = bd.y + bd["bdheight"].value()
+        self.assertLess(bottom - g.allNodes("Dot")[0].y, 120)
         self.assertLessEqual(bd.y + 3 * bd["bdheight"].value(), 100)
         self.assertFalse(self.m.scan()[0])
+
+    def test_no_backdrops_still_places_notes_and_connectors(self):
+        g = self.g
+        for raw in (False, True):
+            g.add("Grade", inputs=[g.read(raw=raw)])
+        rows, links, _ = self.m.scan()
+        plans = [self.m.Proposal(r, "CG", "Test", 0) for r in rows]
+        self.m.unique_names(plans, set())
+        self.m.apply(plans, links, {"enabled": False})
+        self.assertFalse(g.allNodes("BackdropNode"))
+        self.assertEqual(len(g.allNodes("StickyNote")), 1)
+        self.assertEqual(len(g.allNodes("PostageStamp")), 2)
+        self.assertEqual(len({d.y for d in g.allNodes("Dot")}), 1)
+
+    def test_basic_backdrops_without_optional_tool(self):
+        g = self.g
+        g.add("Blur", inputs=[g.add("Grade", inputs=[g.read()])])
+        rows, links, _ = self.m.scan()
+        self.m.create_backdrop = None
+        self.m.apply([self.m.Proposal(rows[0], "ELEMENT", "Test", 123)], links,
+                     {"appearance": "Fill", "margin_factor": 1.5})
+        bd, = g.allNodes("BackdropNode")
+        self.assertEqual(bd["appearance"].value(), "Fill")
+        self.assertEqual(bd["tile_color"].value(), 123)
+        self.assertGreater(bd["bdwidth"].value(), 240)
 
     def test_existing_main_supplies_variant_comparison(self):
         g = self.g

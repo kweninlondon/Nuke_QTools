@@ -249,6 +249,25 @@ def _backdrop_colour_examples():
     return examples
 
 
+def backdrop_rgb(title, families=None, palette=None, method=None, examples=None):
+    """Resolve automatic colours for the dialog and programmatically created backdrops."""
+    if families is None:
+        families = _family_registry()
+    family = _matching_family(title, families)
+    if family:
+        return _family_variation_rgb(title, family, _unpacked_colour(families[family]))
+
+    if palette is None:
+        palette = str(_settings().value("palette", "Balanced"))
+    if method is None:
+        method = str(_settings().value("colour_method", "hash"))
+    if method == "similarity":
+        if examples is None:
+            examples = _backdrop_colour_examples()
+        return _similarity_rgb(title, examples, palette)
+    return automatic_rgb(title, palette)
+
+
 def _contrast_colour(rgb):
     red, green, blue = rgb
     luminance = (0.2126 * red + 0.7152 * green + 0.0722 * blue) / 255.0
@@ -777,8 +796,9 @@ def _next_backdrop_z_order():
 class CreateBackdropDialog(QtWidgets.QDialog):
     """Collect backdrop title, layout, typography and colour choices."""
 
-    def __init__(self, nodes, parent=None, edit_backdrop=None):
+    def __init__(self, nodes, parent=None, edit_backdrop=None, embedded=False):
         super(CreateBackdropDialog, self).__init__(parent)
+        self._embedded = embedded
         self._nodes = list(nodes)
         self._edit_backdrop = edit_backdrop
         self._initial_selection = list(nuke.selectedNodes())
@@ -846,7 +866,7 @@ class CreateBackdropDialog(QtWidgets.QDialog):
 
         self.appearance_combo = QtWidgets.QComboBox()
         self.appearance_combo.addItems(["Fill", "Border"])
-        saved_appearance = str(_settings().value("appearance", "Fill"))
+        saved_appearance = str(_settings().value("appearance", "Border" if embedded else "Fill"))
         appearance_index = self.appearance_combo.findText(saved_appearance)
         self.appearance_combo.setCurrentIndex(
             appearance_index if appearance_index >= 0 else 0
@@ -900,7 +920,7 @@ class CreateBackdropDialog(QtWidgets.QDialog):
         self.margin_field.setSingleStep(0.25)
         self.margin_field.setDecimals(2)
         self.margin_field.setValue(
-            float(_settings().value("margin_factor", 1.0))
+            float(_settings().value("margin_factor", 0.75 if embedded else 1.0))
         )
         self.margin_field.setToolTip(
             "Spacing on every side. 1.0 equals the representative width of "
@@ -984,6 +1004,17 @@ class CreateBackdropDialog(QtWidgets.QDialog):
             self.refit_geometry_checkbox.isChecked()
         )
         self._auto_colour_toggled(self.auto_colour_checkbox.isChecked())
+        if embedded:
+            # A setup batch owns its titles, alignment and Undo transaction.
+            self.setWindowFlags(QtCore.Qt.Widget)
+            self.title_field.setReadOnly(True)
+            form.labelForField(self.title_field).setText("Preview prefix:")
+            self.title_field.setToolTip("Titles follow the source prefixes. Select a source to preview its colour.")
+            self.title_field.setPlaceholderText("One title per prefix")
+            self.align_edges_checkbox.hide()
+            form.labelForField(self.align_edges_checkbox).hide()
+            buttons.hide()
+            return
         self._start_graph_preview()
         QtCore.QTimer.singleShot(0, self._update_graph_preview)
         self.title_field.setFocus()
@@ -1350,7 +1381,10 @@ class CreateBackdropDialog(QtWidgets.QDialog):
     def _select_swatch(self, rgb):
         self._manual_rgb = rgb
 
-        if self.auto_colour_checkbox.isChecked():
+        if self._embedded:
+            # Manual swatches apply to the batch, never to the script registry.
+            self.auto_colour_checkbox.setChecked(False)
+        elif self.auto_colour_checkbox.isChecked():
             family = _normalise_title(self.title_field.text())
 
             if family:
@@ -1363,8 +1397,9 @@ class CreateBackdropDialog(QtWidgets.QDialog):
         for button in self._swatch_buttons:
             button.setEnabled(True)
             button.setToolTip(
-                "Set this as the current label family's colour"
-                if checked else "Use this manual backdrop colour"
+                "Use this colour for all new backdrops" if self._embedded else
+                "Set this as the current label family's colour" if checked else
+                "Use this manual backdrop colour"
             )
         self.colour_method_combo.setEnabled(checked)
         self._update_colour_preview()
@@ -1382,6 +1417,11 @@ class CreateBackdropDialog(QtWidgets.QDialog):
 
     def _automatic_colour(self):
         title = self.title_field.text()
+        if self._embedded and title:
+            from qtools import connector_rules
+            rule = connector_rules.prefix_rule(title)
+            if rule and rule["colour"]:
+                return _unpacked_colour(rule["colour"])
         families = dict(self._families)
 
         if self._pending_family and self._pending_family_rgb is not None:
@@ -1389,23 +1429,10 @@ class CreateBackdropDialog(QtWidgets.QDialog):
                 self._pending_family_rgb
             )
 
-        family = _matching_family(title, families)
-
-        if family:
-            return _family_variation_rgb(
-                title,
-                family,
-                _unpacked_colour(families[family]),
-            )
-
-        if self.colour_method_combo.currentData() == "similarity":
-            return _similarity_rgb(
-                title,
-                self._colour_examples,
-                self.palette_combo.currentText(),
-            )
-
-        return automatic_rgb(title, self.palette_combo.currentText())
+        return backdrop_rgb(
+            title, families, self.palette_combo.currentText(),
+            self.colour_method_combo.currentData(), self._colour_examples
+        )
 
     def selected_rgb(self):
         if self.auto_colour_checkbox.isChecked():
@@ -1422,15 +1449,20 @@ class CreateBackdropDialog(QtWidgets.QDialog):
         self._update_graph_preview()
 
     def _accept(self):
+        self.save_defaults()
+        self.accept()
+
+    def save_defaults(self):
         # Edit controls reflect the selected backdrop (for example, automatic
         # colour is disabled so its exact stored colour can be retained).  They
         # must not replace the user's defaults for the next backdrop creation.
         if self._edit_backdrop is None:
             settings = _settings()
             settings.setValue("margin_factor", self.margin_field.value())
-            settings.setValue(
-                "align_edges", self.align_edges_checkbox.isChecked()
-            )
+            if not self._embedded:
+                settings.setValue(
+                    "align_edges", self.align_edges_checkbox.isChecked()
+                )
             settings.setValue("text_size", self.text_size_combo.currentData())
             settings.setValue("bold", self.bold_checkbox.isChecked())
             title_layout = self.title_layout_combo.currentData()
@@ -1447,7 +1479,6 @@ class CreateBackdropDialog(QtWidgets.QDialog):
                 "colour_method", self.colour_method_combo.currentData()
             )
             settings.sync()
-        self.accept()
 
     def values(self):
         return {

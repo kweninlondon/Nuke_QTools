@@ -35,6 +35,12 @@ qtools_menu.addCommand(
 )
 
 qtools_menu.addCommand(
+    "Postage Stamp Setup",
+    "from qtools import read_cleanup_ui; read_cleanup_ui.show_setup()",
+    icon="postage_stamp_setup.svg",
+)
+
+qtools_menu.addCommand(
     "Create Backdrop",
     "from qtools import create_backdrop; create_backdrop.create_backdrop()",
     "Alt+Shift+B",

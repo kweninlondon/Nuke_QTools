@@ -11,15 +11,25 @@ A collection of Python scripts, gizmos, and utilities for Foundry Nuke.
 - `groups/` contains self-contained node groups pasted by QTools commands.
 - `icons/` contains menu and toolbar artwork.
 
-## Consolidate Reads
+## Postage Stamp Setup
 
-Open **QTools → Script Cleanup → Connector Label clean up**. Choose **New sources**
-to arrange Reads above the comp, **Reuse existing sources** to connect exact
-matches to existing From dots, or both. **Configure Reads** previews the names
-and differences with the same naming controls and colour rules as Alt+Y.
-**Apply Selected** includes the checked categories in one Undo operation.
+Open **QTools → Postage Stamp Setup** or click the branching icon beside
+Cleanup in the Alt+Y source picker. Closing Setup returns to the picker
+when launched from there. This version organises Reads.
 
-Cleanup counts the downstream tree in the current graph. A Read feeding a
+- Check individual sources, prefixes or entire categories to include them.
+  Choose **New sources** to organise Reads above the comp and **Reuse existing
+  sources** to connect exact matches to existing From dots.
+- Select a row to inspect its filename, label and variant settings. Pick a Read
+  or its existing From dot in the node list and click **Frame Node** to locate it.
+- Select several rows or a prefix to edit common settings. **Edit naming &
+  colour rules** opens the same editor as Alt+Y.
+- **Create backdrops by prefix** is optional. Setup uses the QTools Backdrop
+  controls when available and offers appearance and margin controls otherwise.
+  Turning backdrops off keeps the aligned Reads, dots and variant notes.
+- **Apply Setup** changes the checked sources in a single Undo operation.
+
+Setup counts the downstream tree in the current graph. A Read feeding a
 Grade or Merge that continues into the comp qualifies. It skips disconnected
 Reads, terminal Dot-only branches, unique Reads feeding one terminal node,
 clones, and Reads referenced by expressions.

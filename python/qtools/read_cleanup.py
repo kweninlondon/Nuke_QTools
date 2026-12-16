@@ -7,8 +7,14 @@ import textwrap
 
 import nuke
 
-from qtools import connector_rules, create_backdrop
+from qtools import connector_rules
 from qtools import postage_stamp_creator as stamps
+
+
+try:
+    from qtools import create_backdrop
+except ImportError:
+    create_backdrop = None
 
 
 _PRESENTATION = set("""
@@ -195,7 +201,48 @@ def unique_names(proposals, reserved):
         used.add(from_key(stamps._from_label(item.name)))
 
 
-def _layout(proposals, nodes):
+def _backdrop_colour(prefix, options):
+    if options.get("manual_rgb") and create_backdrop:
+        return create_backdrop._packed_colour(options["manual_rgb"])
+    rule = connector_rules.prefix_rule(prefix) if prefix else None
+    colour = int(rule["colour"]) if rule else 0
+    if colour or not create_backdrop:
+        return colour
+    rgb = create_backdrop.backdrop_rgb(
+        prefix or "No prefix", palette=options.get("palette"),
+        method=options.get("colour_method")
+    )
+    return create_backdrop._packed_colour(rgb)
+
+
+def _place_backdrop(title, bounds, colour, options):
+    appearance = options.get("appearance", "Border")
+    size = options.get("font_size", 44)
+    bold = options.get("bold", False)
+    if create_backdrop and "title_layout" in options:
+        title, _, size = create_backdrop._fit_title(
+            title, bounds, size, bold, "", options["title_layout"],
+            alignment_priority=True, allow_resize=False
+        )
+    backdrop = nuke.nodes.BackdropNode(
+        label=title, note_font_size=size,
+        z_order=create_backdrop._next_backdrop_z_order() if create_backdrop else -1
+    )
+    connector_rules.set_node_colour(backdrop, colour)
+    if create_backdrop:
+        if "note_font" in backdrop.knobs():
+            font = create_backdrop._base_font_name(backdrop["note_font"].value())
+            backdrop["note_font"].setValue(font + (" Bold" if bold else ""))
+        create_backdrop._set_geometry(backdrop, appearance, *bounds)
+    else:
+        if "appearance" in backdrop.knobs():
+            backdrop["appearance"].setValue(appearance)
+        backdrop.setXYpos(*bounds[:2])
+        backdrop["bdwidth"].setValue(bounds[2])
+        backdrop["bdheight"].setValue(bounds[3])
+
+
+def _layout(proposals, nodes, options):
     """Compact row of Reads and aligned From dots inside bordered prefix blocks."""
     blocks = defaultdict(list)
     for item in proposals:
@@ -205,13 +252,12 @@ def _layout(proposals, nodes):
         return
 
     # Measure the actual Read thumbnails and wrapped connector labels. Keep
-    # the note directly below its variant and out of the connector text.
+    # the note centred above its variant, clear of the backdrop title.
     sources = [item.source.reads[0] for items in blocks.values() for item in items]
-    unit = create_backdrop._average_node_size(sources)
-    margin = int(unit * 0.75)
-    font = 44
-    read_y = font + 18 + margin
-    dot_y = read_y + max(read.screenHeight() for read in sources) + unit
+    unit = create_backdrop._average_node_size(sources) if create_backdrop else 80
+    enabled = options.get("enabled", True)
+    margin = int(unit * options.get("margin_factor", 0.75)) if enabled else 0
+    font = options.get("font_size", 44) if enabled else 0
     columns = {}
     label_half_height = 0
     for items in blocks.values():
@@ -240,10 +286,16 @@ def _layout(proposals, nodes):
                 width = max(width, note.screenWidth() + 16, 195)
             columns[read] = (width, note)
 
-    note_y = dot_y + label_half_height + 20
     note_height = max((note.screenHeight() for _, note in columns.values()
                        if note is not None), default=0)
-    height = note_y + note_height + margin
+    note_gap = 20
+    read_y = font + 18 + max(margin, note_height + note_gap)
+    dot_y = read_y + max(read.screenHeight() for read in sources) + unit
+    height = dot_y + label_half_height + margin
+    # Resolve before creating any blocks so similarity matching only sees
+    # the existing comp, independent of the order of prefixes.
+    colours = {p: _backdrop_colour(p, options) for p in blocks} if enabled else {}
+
     top = min(n.ypos() for n in nodes) - 3 * height
     x = min(n.xpos() for n in nodes)
     for prefix in sorted(blocks, key=lambda p: (not p, p)):
@@ -257,22 +309,20 @@ def _layout(proposals, nodes):
             dot = item.new_dot
             dot.setXYpos(centre - dot.screenWidth() // 2, top + dot_y)
             if note is not None:
-                note.setXYpos(centre - note.screenWidth() // 2, top + note_y)
+                note.setXYpos(centre - note.screenWidth() // 2,
+                              top + read_y - note_gap - note.screenHeight())
             x += width
-        title = prefix or "No prefix"
-        x = max(x + margin, start + len(title) * font * 2 // 3 + 32)
-        rule = connector_rules.prefix_rule(prefix) if prefix else None
-        backdrop = nuke.nodes.BackdropNode(
-            label=title, note_font_size=font,
-            z_order=create_backdrop._next_backdrop_z_order()
-        )
-        if rule:
-            connector_rules.set_node_colour(backdrop, int(rule["colour"]))
-        create_backdrop._set_geometry(backdrop, "Border", start, top, x - start, height)
-        x += margin
+        if enabled:
+            title = prefix or "No prefix"
+            title_width = len(title) * font * 2 // 3
+            if create_backdrop and "title_layout" in options:
+                title_width = int(create_backdrop._text_width(title, font, options["bold"]))
+            x = max(x + margin, start + title_width + 32)
+            _place_backdrop(title, (start, top, x - start, height), colours[prefix], options)
+        x += max(margin, unit // 2)
 
 
-def apply(proposals, links):
+def apply(proposals, links, backdrop_options=None):
     """Snapshot positions before moving keepers. Delete only after rewiring."""
     if not proposals:
         return
@@ -280,7 +330,7 @@ def apply(proposals, links):
                      r.ypos() + r.screenHeight() / 2)
                  for item in proposals for r in item.source.reads}
     selected = nuke.selectedNodes()
-    _layout(proposals, nuke.allNodes())
+    _layout(proposals, nuke.allNodes(), backdrop_options or {})
     remove = []
     for item in proposals:
         source = item.source
