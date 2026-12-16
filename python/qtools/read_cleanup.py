@@ -7,7 +7,7 @@ import textwrap
 
 import nuke
 
-from qtools import connector_rules
+from qtools import connector_rules, create_backdrop
 from qtools import postage_stamp_creator as stamps
 
 
@@ -55,6 +55,13 @@ def _priority(source):
 def _describe(source, main):
     changed = sorted(k for k in source.settings.keys() | main.settings.keys()
                      if source.settings.get(k) != main.settings.get(k))
+    # Nuke 17 exposes the same input transform through two knobs. Preserve
+    # both in the signature and collapse only an identical pair of changes.
+    if ("in_colorspace" in changed and "colorspace" in changed and
+            all("colorspace" in s.settings and
+                s.settings["colorspace"] == s.settings.get("in_colorspace")
+                for s in (source, main))):
+        changed.remove("in_colorspace")
     source.differences = "\n".join(
         "{}: {} → {}".format(k, main.settings.get(k, "<absent>"),
                              source.settings.get(k, "<absent>")) for k in changed
@@ -73,7 +80,10 @@ def _describe(source, main):
             continue
         value = stamps._clean_text(source.settings.get(key, "absent"))
         simple = len(value) <= 20 and re.fullmatch(r"[\w +./-]+", value)
-        parts.append((key + " " + value if simple else key).strip())
+        if key in ("colorspace", "in_colorspace") and simple:
+            parts.append(value)
+        else:
+            parts.append((key + " " + value if simple else key).strip())
     source.suffix = " ({})".format(", ".join(parts[:3]))
 
 
@@ -87,10 +97,14 @@ def scan():
     nodes = nuke.allNodes()
     links = defaultdict(list)
     labels = {}
+    has_outputs = set()
     for node in nodes:
         for i in range(node.inputs()):
             upstream = node.input(i)
-            if upstream is not None and upstream.Class() == "Read":
+            if upstream is None:
+                continue
+            has_outputs.add(upstream)
+            if upstream.Class() == "Read":
                 links[upstream].append((node, i))
         if node.Class() == "Dot":
             labels[node] = from_key(node["label"].value())
@@ -105,7 +119,7 @@ def scan():
     for read in sorted(links, key=lambda n: n.name().lower()):
         children = {node for node, _ in links[read]}
         dots = sorted((n for n in children if labels.get(n)), key=lambda n: n.name())
-        if not dots and all(n.Class() == "Dot" for n in children):
+        if not dots and all(n.Class() == "Dot" and n not in has_outputs for n in children):
             continue
         try:
             if read.inputs() or read.clones():
@@ -146,9 +160,12 @@ def scan():
     for filename in sorted(families):
         family = sorted(families[filename], key=_priority)
         main = min(family + anchors[filename], key=_priority)
-        if (not anchors[filename] and len(family) == len(main.reads) == 1 and
-                len({n for n, _ in links[main.reads[0]]}) == 1):
-            continue
+        if not anchors[filename] and len(family) == len(main.reads) == 1:
+            # Only a terminal child is single-use. A second hop proves that
+            # the downstream tree has at least two nodes, however deep it runs.
+            children = {n for n, _ in links[main.reads[0]]}
+            if len(children) == 1 and children.isdisjoint(has_outputs):
+                continue
         for variant in family:
             if variant is not main:
                 _describe(variant, main)
@@ -179,79 +196,103 @@ def unique_names(proposals, reserved):
 
 
 def _layout(proposals, nodes):
-    """Keep prefix blocks on one baseline with room for labels and notes."""
+    """Compact row of Reads and aligned From dots inside bordered prefix blocks."""
     blocks = defaultdict(list)
-    lines = 1
     for item in proposals:
         if item.source.dot is None:
             blocks[item.prefix].append(item)
-            lines = max(lines, len(stamps._from_label(item.name).splitlines()))
     if not blocks:
         return
-    dot_y = 320
-    note_y = dot_y + lines * 26 + 50
-    notes = {}
-    for item in proposals:
-        if item.source.dot is None and item.source.differences:
-            notes[item.source.reads[0]] = "\n".join(
-                wrapped for line in item.source.differences.splitlines()
-                for wrapped in textwrap.wrap(line, 36)
-            )
-    rows = max((len(note.splitlines()) for note in notes.values()), default=0)
-    height = (note_y + 50 + rows * 22) if rows else note_y
+
+    # Measure the actual Read thumbnails and wrapped connector labels. Keep
+    # the note directly below its variant and out of the connector text.
+    sources = [item.source.reads[0] for items in blocks.values() for item in items]
+    unit = create_backdrop._average_node_size(sources)
+    margin = int(unit * 0.75)
+    font = 44
+    read_y = font + 18 + margin
+    dot_y = read_y + max(read.screenHeight() for read in sources) + unit
+    columns = {}
+    label_half_height = 0
+    for items in blocks.values():
+        for item in items:
+            read = item.source.reads[0]
+            dot = stamps._create_read_dot(read, item.name, item.prefix, item.colour)
+            dot.setInput(0, read)
+            if dot.input(0) != read:
+                raise RuntimeError("Could not connect " + dot.name())
+            dot["hide_input"].setValue(False)
+            item.new_dot = dot
+            lines = dot["label"].value().splitlines()
+            size = int(dot["note_font_size"].value()) or 11
+            label_half_height = max(label_half_height, len(lines) * (size + 4) // 2)
+            label_width = max(len(line) for line in lines) * size * 0.65
+            width = max(read.screenWidth() + 30, int(label_width) + 25)
+            note = None
+            if item.source.differences:
+                text = "\n".join(
+                    wrapped for line in item.source.differences.splitlines()
+                    for wrapped in textwrap.wrap(line, 24)
+                )
+                note = nuke.nodes.StickyNote(
+                    label=html.escape(text).replace("[", "&#91;"), note_font_size=12
+                )
+                width = max(width, note.screenWidth() + 16, 195)
+            columns[read] = (width, note)
+
+    note_y = dot_y + label_half_height + 20
+    note_height = max((note.screenHeight() for _, note in columns.values()
+                       if note is not None), default=0)
+    height = note_y + note_height + margin
     top = min(n.ypos() for n in nodes) - 3 * height
     x = min(n.xpos() for n in nodes)
     for prefix in sorted(blocks, key=lambda p: (not p, p)):
         start = x
-        x += 60
+        x += margin
         for item in blocks[prefix]:
             read = item.source.reads[0]
-            note = notes.get(read)
-            label_width = max((len(line) for line in
-                               read["label"].value().splitlines()), default=0) * 9
-            width = max(440 if note else 320, read.screenWidth() + 100,
-                        label_width + 60)
+            width, note = columns[read]
             centre = x + width // 2
-            read.setXYpos(centre - read.screenWidth() // 2, top + 100)
-            dot = nuke.nodes.Dot(inputs=[read])
-            stamps._configure_read_dot(dot, read, item.name, prefix, item.colour)
+            read.setXYpos(centre - read.screenWidth() // 2, top + read_y)
+            dot = item.new_dot
             dot.setXYpos(centre - dot.screenWidth() // 2, top + dot_y)
-            if dot.input(0) != read:
-                raise RuntimeError("Could not connect " + dot.name())
-            item.new_dot = dot
-            if note:
-                sticky = nuke.nodes.StickyNote(
-                    label=html.escape(note).replace("[", "&#91;"), note_font_size=14
-                )
-                sticky.setXYpos(x + 10, top + note_y)
+            if note is not None:
+                note.setXYpos(centre - note.screenWidth() // 2, top + note_y)
             x += width
+        title = prefix or "No prefix"
+        x = max(x + margin, start + len(title) * font * 2 // 3 + 32)
         rule = connector_rules.prefix_rule(prefix) if prefix else None
         backdrop = nuke.nodes.BackdropNode(
-            label=prefix or "No prefix", note_font_size=44,
-            bdwidth=x - start + 60, bdheight=height
+            label=title, note_font_size=font,
+            z_order=create_backdrop._next_backdrop_z_order()
         )
-        connector_rules.set_node_colour(backdrop, int(rule["colour"]) if rule else 0)
-        backdrop.setXYpos(start, top)
-        x += 160
+        if rule:
+            connector_rules.set_node_colour(backdrop, int(rule["colour"]))
+        create_backdrop._set_geometry(backdrop, "Border", start, top, x - start, height)
+        x += margin
 
 
 def apply(proposals, links):
     """Snapshot positions before moving keepers. Delete only after rewiring."""
     if not proposals:
         return
-    positions = {r: (r.xpos(), r.ypos()) for item in proposals
-                 for r in item.source.reads}
+    positions = {r: (r.xpos() + r.screenWidth() / 2,
+                     r.ypos() + r.screenHeight() / 2)
+                 for item in proposals for r in item.source.reads}
+    selected = nuke.selectedNodes()
     _layout(proposals, nuke.allNodes())
     remove = []
     for item in proposals:
         source = item.source
         dot = source.dot if source.dot is not None else item.new_dot
         for read in source.reads:
-            stamp = nuke.nodes.PostageStamp(inputs=[dot])
-            if stamp.input(0) != dot:
-                raise RuntimeError("Could not connect " + stamp.name())
-            stamps._configure_postage_stamp(stamp, dot)
-            stamp.setXYpos(*positions[read])
+            stamp = stamps._create_postage_stamp(
+                dot, target_position=positions[read], frame_new=False, preview=True
+            )
+            if stamp is None or stamp.Class() != "PostageStamp" or stamp.input(0) != dot:
+                raise RuntimeError("Could not create a PostageStamp for " + read.name())
+            if not stamp["postage_stamp"].value():
+                raise RuntimeError("Could not enable preview on " + stamp.name())
             for node, index in links[read]:
                 if node.input(index) != read:
                     raise RuntimeError("Input changed on " + node.name())
@@ -260,5 +301,9 @@ def apply(proposals, links):
                     raise RuntimeError("Could not rewire " + node.name())
             if dot.input(0) != read:
                 remove.append(read)
+    stamps._deselect_all()
+    for node in selected:
+        if node not in remove:
+            node.setSelected(True)
     for read in remove:
         nuke.delete(read)

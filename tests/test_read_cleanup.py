@@ -30,8 +30,10 @@ class Node:
         self.links = list(inputs)
         self.x, self.y = 50, 100
         self.references = []
+        self.selected = False
         self.fields = {k: Knob(v) for k, v in dict(
-            dict(label="", tile_color=0, hide_input=False), **values).items()}
+            dict(label="", tile_color=0, hide_input=False, postage_stamp=False,
+                 note_font_size=11, appearance="Fill", bdwidth=0, bdheight=0), **values).items()}
 
     def name(self): return self.title
     def Class(self): return self.kind
@@ -39,7 +41,17 @@ class Node:
     def knobs(self): return self.fields
     def inputs(self): return len(self.links)
     def input(self, i): return self.links[i]
-    def setInput(self, i, node): self.links[i] = node
+    def setInput(self, i, node):
+        while len(self.links) <= i:
+            self.links.append(None)
+        self.links[i] = node
+
+    def setSelected(self, value): self.selected = value
+    def canSetInput(self, i, node): return True
+    def screenHeight(self):
+        if self.kind == "PostageStamp":
+            return 90 if self["postage_stamp"].value() else 20
+        return 96
     def dependent(self, flags, force): return self.references
     def clones(self): return 0
     def xpos(self): return self.x
@@ -55,8 +67,17 @@ class Graph:
         self.graph = []
         self.nodes = types.SimpleNamespace(**{
             kind: (lambda kind=kind, **kw: self.add(kind, **kw))
-            for kind in ("Dot", "StickyNote", "BackdropNode", "PostageStamp")
+            for kind in ("StickyNote", "BackdropNode")
         })
+
+    def createNode(self, kind, inpanel):
+        assert not inpanel and not self.selectedNodes()
+        node = self.add(kind)
+        node.setSelected(True)
+        return node
+
+    def selectedNodes(self):
+        return [n for n in self.graph if n.selected]
 
     def add(self, kind, **kw):
         node = Node(kind, kind + str(len(self.graph)), **kw)
@@ -86,12 +107,49 @@ class ReadTests(unittest.TestCase):
         package = types.ModuleType("qtools")
         package.__path__ = [str(Path(__file__).resolve().parents[1] / "python/qtools")]
         with patch.dict(sys.modules, {"nuke": self.g, "PySide6": qt, "qtools": package}):
-            for name in ("connector_rules", "postage_stamp_creator", "read_cleanup"):
+            for name in ("create_backdrop", "connector_rules", "postage_stamp_creator", "read_cleanup"):
                 sys.modules.pop("qtools." + name, None)
             self.m = importlib.import_module("qtools.read_cleanup")
+        self.m.stamps._setting_bool = lambda key, default: default
         self.m.connector_rules.rules = lambda: [
             dict(search="Blood", prefix="ELEMENT", colour=123)
         ]
+
+    def test_single_direct_connection_into_merge_tree(self):
+        g = self.g
+        reads = [g.read(file="clip%d.exr" % i) for i in range(5)]
+        grade = g.add("Grade", inputs=[reads[1]])
+        merge = g.add("Merge2", inputs=[reads[0], grade])
+        for read in reads[2:]:
+            merge = g.add("Merge2", inputs=[merge, read])
+        viewer = g.add("Viewer", inputs=[merge])
+        rows, links, skipped = self.m.scan()
+        self.assertEqual([s.reads[0] for s in rows], reads)
+        self.assertFalse(skipped)
+        self.m.apply([self.m.Proposal(s, "CG", s.reads[0].name(), 0)
+                      for s in rows], links)
+        self.assertIs(viewer.input(0), merge)
+        self.assertEqual(grade.input(0).Class(), "PostageStamp")
+        for read in reads:
+            for target, index in links[read]:
+                stamp = target.input(index)
+                self.assertTrue(stamp["postage_stamp"].value())
+                self.assertEqual(stamp.y + stamp.screenHeight() / 2, 148)
+                self.assertIs(stamp.input(0).input(0), read)
+        self.assertFalse(self.m.scan()[0])
+        backdrop, = g.allNodes("BackdropNode")
+        self.assertEqual(backdrop["appearance"].value(), "Border")
+        self.assertEqual(reads[1].x - reads[0].x, 110)
+
+    def test_mirrored_colour_knobs_have_one_description(self):
+        g = self.g
+        for cs in ("ACEScg", "color_picking"):
+            g.add("Grade", inputs=[g.read(colorspace=cs, in_colorspace=cs)])
+        rows, _, _ = self.m.scan()
+        self.assertEqual(rows[1].differences, "colorspace: ACEScg → color_picking")
+        self.assertEqual(rows[1].suffix, " (color_picking)")
+        rows[1].reads[0]["in_colorspace"].setValue("different")
+        self.assertIn("in_colorspace", self.m.scan()[0][1].differences)
 
     def test_ignore_unconnected_dot_only_single_and_referenced(self):
         g = self.g

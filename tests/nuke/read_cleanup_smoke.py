@@ -33,6 +33,7 @@ plans = [cleanup.Proposal(s, "ELEMENT", "ELEMENT Blood Burst", 123) for s in row
 cleanup.unique_names(plans, set())
 cleanup.apply(plans, links)
 assert len(nuke.allNodes("PostageStamp")) == 3
+assert all(s["postage_stamp"].value() for s in nuke.allNodes("PostageStamp"))
 assert len(nuke.allNodes("BackdropNode")) == 1
 assert len(nuke.allNodes("StickyNote")) == 1
 assert inner in group.nodes()

@@ -19,8 +19,10 @@ matches to existing From dots, or both. **Configure Reads** previews the names
 and differences with the same naming controls and colour rules as Alt+Y.
 **Apply Selected** includes the checked categories in one Undo operation.
 
-Cleanup works in the current graph. It skips disconnected Reads, Dot-only
-branches, unique single-use footage, clones, and Reads referenced by expressions.
+Cleanup counts the downstream tree in the current graph. A Read feeding a
+Grade or Merge that continues into the comp qualifies. It skips disconnected
+Reads, terminal Dot-only branches, unique Reads feeding one terminal node,
+clones, and Reads referenced by expressions.
 It compares saved knob values, including curves and expressions, ignoring
 presentation settings. Same-file variants stay separate. Frame 1001 and ACEScg
 take priority for the main Read. New sources are grouped by prefix, with

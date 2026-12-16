@@ -744,6 +744,24 @@ def _align_backdrop_geometry(geometry, selected_nodes, tolerance_ratio=0.50):
     )
 
 
+def _set_geometry(backdrop, appearance, xpos, ypos, width, height):
+    """Apply the QTools border and final bounds after styling the title."""
+    if "appearance" in backdrop.knobs():
+        backdrop["appearance"].setValue(appearance)
+
+    if "border_width" in backdrop.knobs():
+        backdrop["border_width"].setValue(
+            4 if appearance == "Border" else 2
+        )
+
+    # Some Nuke versions adjust Backdrop geometry while appearance/font
+    # knobs are changing. Reapply the computed graph coordinates last so
+    # accepted edge alignments remain exact.
+    backdrop.setXYpos(int(xpos), int(ypos))
+    backdrop["bdwidth"].setValue(int(width))
+    backdrop["bdheight"].setValue(int(height))
+
+
 def _next_backdrop_z_order():
     values = []
 
@@ -1620,26 +1638,13 @@ def create_backdrop():
             _contrast_colour(values["rgb"])
         )
 
-        if "appearance" in backdrop.knobs():
-            backdrop["appearance"].setValue(values["appearance"])
-
         if "note_font" in backdrop.knobs():
             font_name = _base_font_name(values["font_name"])
             if values["bold"]:
                 font_name = "{} Bold".format(font_name).strip()
             backdrop["note_font"].setValue(font_name)
 
-        if "border_width" in backdrop.knobs():
-            backdrop["border_width"].setValue(
-                4 if values["appearance"] == "Border" else 2
-            )
-
-        # Some Nuke versions adjust Backdrop geometry while appearance/font
-        # knobs are changing. Reapply the computed graph coordinates last so
-        # accepted edge alignments remain exact.
-        backdrop.setXYpos(int(xpos), int(ypos))
-        backdrop["bdwidth"].setValue(int(width))
-        backdrop["bdheight"].setValue(int(height))
+        _set_geometry(backdrop, values["appearance"], xpos, ypos, width, height)
         _restore_graph_positions(graph_positions)
 
         for node in nuke.selectedNodes():

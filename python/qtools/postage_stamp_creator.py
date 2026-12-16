@@ -731,7 +731,7 @@ def _configure_postage_stamp(stamp, source):
     )
 
 
-def _create_postage_stamp(source, target_position=None, frame_new=True):
+def _create_postage_stamp(source, target_position=None, frame_new=True, preview=None):
     """
     Create a PostageStamp using Nuke's native node placement.
 
@@ -756,6 +756,11 @@ def _create_postage_stamp(source, target_position=None, frame_new=True):
             "Dot",
             inpanel=False
         )
+
+    # Batch replacements need a visible thumbnail even with preview-off
+    # defaults. Size the node before centring it on the old Read.
+    if preview is not None and "postage_stamp" in stamp.knobs():
+        stamp["postage_stamp"].setValue(preview)
 
     if target_position is None:
         target_x = stamp.xpos()
@@ -1294,8 +1299,10 @@ class DotNameDialog(DotNameControls, QtWidgets.QDialog):
         return self.create_postage_stamp_checkbox.isChecked()
 
 
-def _configure_read_dot(dot, source, dot_name, prefix, colour):
-    """Apply shared connector wrapping, camera type size and colour."""
+def _create_read_dot(source, dot_name, prefix, colour):
+    """Use native user creation for both Alt+Y and batch Read cleanup."""
+    _deselect_all()
+    dot = nuke.createNode("Dot", inpanel=False)
     if "label" in dot.knobs():
         dot["label"].setValue(_from_label(dot_name))
 
@@ -1306,6 +1313,7 @@ def _configure_read_dot(dot, source, dot_name, prefix, colour):
         dot["note_font_size"].setValue(20)
 
     connector_rules.set_node_colour(dot, colour)
+    return dot
 
 
 def _create_named_read_dot(source):
@@ -1322,11 +1330,8 @@ def _create_named_read_dot(source):
     create_postage_stamp = dialog.should_create_postage_stamp()
     outgoing_connections = _outgoing_connections(source)
     original_source_y = source.ypos()
-    _deselect_all()
-    dot = nuke.createNode("Dot", inpanel=False)
-
-    _configure_read_dot(
-        dot, source, dot_name, dialog._selected_prefix(), dialog.dot_colour()
+    dot = _create_read_dot(
+        source, dot_name, dialog._selected_prefix(), dialog.dot_colour()
     )
 
     source_height = source.screenHeight()
