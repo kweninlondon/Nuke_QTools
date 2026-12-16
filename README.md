@@ -11,6 +11,21 @@ A collection of Python scripts, gizmos, and utilities for Foundry Nuke.
 - `groups/` contains self-contained node groups pasted by QTools commands.
 - `icons/` contains menu and toolbar artwork.
 
+## Consolidate Reads
+
+Open **QTools → Script Cleanup → Connector Label clean up**. Choose **New sources**
+to arrange Reads above the comp, **Reuse existing sources** to connect exact
+matches to existing From dots, or both. **Configure Reads** previews the names
+and differences with the same naming controls and colour rules as Alt+Y.
+**Apply Selected** includes the checked categories in one Undo operation.
+
+Cleanup works in the current graph. It skips disconnected Reads, Dot-only
+branches, unique single-use footage, clones, and Reads referenced by expressions.
+It compares saved knob values, including curves and expressions, ignoring
+presentation settings. Same-file variants stay separate. Frame 1001 and ACEScg
+take priority for the main Read. New sources are grouped by prefix, with
+StickyNotes explaining variant settings. Existing From sources stay in place.
+
 ## Install in Nuke on macOS
 
 Link the repository into your Nuke user folder, then install the bootstrap:

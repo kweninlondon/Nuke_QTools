@@ -6,7 +6,7 @@ import textwrap
 
 import nuke
 
-from qtools import connector_rules
+from qtools import connector_rules, read_cleanup, read_cleanup_ui
 
 try:
     from PySide6 import QtCore, QtGui, QtWidgets
@@ -1037,6 +1037,8 @@ class ConnectorCleanupDialog(QtWidgets.QDialog):
                 "These Wired Stamps have no resolvable Anchor and are left unchanged."
             )
 
+        self.read_review = read_cleanup_ui.ReadReview(self)
+        layout.addWidget(self.read_review)
         self.tree.itemChanged.connect(self._item_changed)
 
         for row_data in self._rows:
@@ -1056,7 +1058,7 @@ class ConnectorCleanupDialog(QtWidgets.QDialog):
         button_layout = QtWidgets.QHBoxLayout()
         select_all_button = QtWidgets.QPushButton("Select All")
         select_all_button.setToolTip(
-            "Select every available label fix and resolved Stamps conversion."
+            "Select all label fixes, resolved Stamps conversions and eligible Reads."
         )
         select_safe_button = QtWidgets.QPushButton("Select Safe")
         select_safe_button.setToolTip(
@@ -1099,7 +1101,7 @@ class ConnectorCleanupDialog(QtWidgets.QDialog):
         )
         apply_button = QtWidgets.QPushButton("Apply Selected")
         apply_button.setToolTip(
-            "Apply checked label fixes and native Stamps conversions."
+            "Apply all selected connector and Read changes in one Undo."
         )
         apply_button.setDefault(True)
         button_layout.addWidget(cancel_button)
@@ -1648,22 +1650,25 @@ class ConnectorCleanupDialog(QtWidgets.QDialog):
             len(row_data["candidate"]["wireds"])
             for row_data in selected_stamp_rows
         )
+        read_count = sum(len(s.reads) for s in self.read_review.selected())
         self.summary_label.setText(
             "Selected: Groups ({groups})  •  Dots ({dots})  •  "
             "PostageStamps ({stamps})  •  Stamps conversions ({conversions})  "
-            "•  Total nodes ({total})".format(
+            "•  Reads ({reads})  •  Total nodes ({total})".format(
+                reads=read_count,
                 groups=len(selected_rows) + stamp_source_count,
                 dots=dot_count,
                 stamps=stamp_count,
                 conversions=stamp_source_count,
                 total=(
-                    dot_count + stamp_count + stamp_source_count + wired_count
+                    dot_count + stamp_count + stamp_source_count + wired_count + read_count
                 )
             )
         )
 
     def _set_checked(self, predicate):
         """Set row checkboxes according to predicate."""
+        self.read_review.check_all(False)
         for row_data in self._rows:
             row_data["item"].setCheckState(
                 0,
@@ -1691,6 +1696,7 @@ class ConnectorCleanupDialog(QtWidgets.QDialog):
             )
         )
         self._set_stamps_checked(True)
+        self.read_review.check_all(True)
 
     def _select_safe(self):
         self._set_checked(lambda row: row["safe"])
@@ -1881,6 +1887,12 @@ class ConnectorCleanupDialog(QtWidgets.QDialog):
             )
             return
 
+        try:
+            proposals, links = self.read_review.prepare()
+        except Exception as error:
+            nuke.message(str(error))
+            return
+
         undo = nuke.Undo()
         undo.begin("Connector Label clean up")
 
@@ -1913,6 +1925,7 @@ class ConnectorCleanupDialog(QtWidgets.QDialog):
 
                     connector_rules.set_node_colour(stamp, colour)
 
+            read_cleanup.apply(proposals, links)
             for candidate, native_name in conversions:
                 _convert_stamp_candidate(
                     candidate,

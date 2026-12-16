@@ -1073,21 +1073,12 @@ def _retarget_nodes(targets, source):
     return len(successful_targets)
 
 
-class DotNameDialog(QtWidgets.QDialog):
-    """Ask for the label of a Dot created from a Read node."""
+class DotNameControls:
+    """Shared Alt+Y fields for a single connector or a batch review row."""
 
-    def __init__(self, source, parent=None):
-        super(DotNameDialog, self).__init__(parent)
-
+    def _build_fields(self, source):
         self._source = source
         self._use_frame_name_selected = _setting_bool(SETTING_USE_FRAME_NAME, True)
-        self.setWindowTitle("Enter Dot name")
-
-        layout = QtWidgets.QVBoxLayout(self)
-        layout.addWidget(QtWidgets.QLabel("Create connector Dot:"))
-
-        prefix_layout = QtWidgets.QHBoxLayout()
-        prefix_layout.addWidget(QtWidgets.QLabel("Prefix:"))
         self.prefix_field = QtWidgets.QComboBox()
         self.prefix_field.setEditable(True)
         self.prefix_field.addItem("None")
@@ -1097,25 +1088,12 @@ class DotNameDialog(QtWidgets.QDialog):
         ])
         self.prefix_field.setCurrentText("None")
         self.prefix_field.setMinimumWidth(150)
-        self.rules_button = QtWidgets.QPushButton("Edit naming & colour rules...")
-        prefix_layout.addWidget(self.prefix_field)
-        prefix_layout.addWidget(self.rules_button)
-        prefix_layout.addStretch()
-        layout.addLayout(prefix_layout)
-
-        name_layout = QtWidgets.QHBoxLayout()
         self.name_field = QtWidgets.QLineEdit(
             source.name()
         )
-        self.name_field.setMinimumWidth(560)
         self.frame_name_button = QtWidgets.QPushButton(
             "Use frame name"
         )
-        name_layout.addWidget(self.name_field)
-        name_layout.addWidget(self.frame_name_button)
-        layout.addLayout(name_layout)
-
-        option_layout = QtWidgets.QHBoxLayout()
         self.replace_underscores_checkbox = QtWidgets.QCheckBox(
             "Replace _ with space"
         )
@@ -1132,51 +1110,14 @@ class DotNameDialog(QtWidgets.QDialog):
         self.use_colour_checkbox.setToolTip(
             "Colour the Dot from its prefix rule; connected stamps inherit it."
         )
-        self.create_postage_stamp_checkbox = QtWidgets.QCheckBox(
-            "Create PostageStamp"
-        )
-        self.create_postage_stamp_checkbox.setChecked(
-            _setting_bool(SETTING_CREATE_POSTAGE_STAMP, True)
-        )
-        self.create_postage_stamp_checkbox.setToolTip(
-            "Create a PostageStamp connected to the new Dot."
-        )
-        option_layout.addWidget(self.replace_underscores_checkbox)
-        option_layout.addWidget(self.use_colour_checkbox)
-        option_layout.addWidget(self.create_postage_stamp_checkbox)
-        option_layout.addStretch()
-        layout.addLayout(option_layout)
-
-        buttons = QtWidgets.QDialogButtonBox(
-            QtWidgets.QDialogButtonBox.Ok
-            | QtWidgets.QDialogButtonBox.Cancel
-        )
-        buttons.button(QtWidgets.QDialogButtonBox.Ok).setToolTip(
-            "Create the Dot using the entered name."
-        )
-        buttons.button(QtWidgets.QDialogButtonBox.Cancel).setToolTip(
-            "Cancel without creating the Dot or PostageStamp."
-        )
-        layout.addWidget(buttons)
-
         self.frame_name_button.clicked.connect(
             self._toggle_name_source
         )
-        self.rules_button.clicked.connect(self._edit_rules)
         self.replace_underscores_checkbox.toggled.connect(
             self._apply_rule_removals
         )
-        buttons.accepted.connect(self._accept)
-        buttons.rejected.connect(self.reject)
-
         self._auto_prefix()
         self._load_name_source()
-        # Rule removals can leave separators at the beginning of the proposed
-        # name. Trim them only during initial population so subsequent spaces
-        # deliberately entered by the user are left alone.
-        self.name_field.setText(self.name_field.text().lstrip())
-        self.name_field.selectAll()
-        self.name_field.setFocus()
 
     def _toggle_name_source(self):
         """Switch naming sources and remember the last choice."""
@@ -1213,19 +1154,6 @@ class DotNameDialog(QtWidgets.QDialog):
         else:
             self.prefix_field.setCurrentText("None")
 
-    def _edit_rules(self):
-        """Edit shared rules and refresh the available prefixes."""
-        connector_rules.edit_rules(self)
-        current = self.prefix_field.currentText()
-        self.prefix_field.clear()
-        self.prefix_field.addItem("None")
-        self.prefix_field.addItems([
-            rule["prefix"] for rule in connector_rules.rules()
-            if rule.get("search", "").strip() and rule["prefix"]
-        ])
-        self.prefix_field.setCurrentText(current)
-        self._apply_rule_removals()
-
     def _apply_rule_removals(self, _checked=None):
         """Apply the chosen prefix rule's masks to the visible proposal."""
         rule = connector_rules.prefix_rule(self._selected_prefix())
@@ -1241,24 +1169,6 @@ class DotNameDialog(QtWidgets.QDialog):
         """Return an empty prefix for the visible None option."""
         prefix = _clean_text(self.prefix_field.currentText())
         return "" if prefix.lower() == "none" else prefix
-
-    def _accept(self):
-        """Remember the connector preferences after confirming creation."""
-        settings = _settings()
-        settings.setValue(
-            SETTING_USE_COLOUR,
-            self.use_colour_checkbox.isChecked()
-        )
-        settings.setValue(
-            SETTING_REPLACE_UNDERSCORES,
-            self.replace_underscores_checkbox.isChecked()
-        )
-        settings.setValue(
-            SETTING_CREATE_POSTAGE_STAMP,
-            self.create_postage_stamp_checkbox.isChecked()
-        )
-        settings.sync()
-        self.accept()
 
     def dot_name(self):
         """Return the entered Dot label."""
@@ -1286,9 +1196,116 @@ class DotNameDialog(QtWidgets.QDialog):
         )
         return int(rule["colour"]) if rule is not None else 0
 
+
+class DotNameDialog(DotNameControls, QtWidgets.QDialog):
+    """Ask for the label of a Dot created from a Read node."""
+
+    def __init__(self, source, parent=None):
+        super(DotNameDialog, self).__init__(parent)
+
+        self._build_fields(source)
+        self.setWindowTitle("Enter Dot name")
+
+        layout = QtWidgets.QVBoxLayout(self)
+        layout.addWidget(QtWidgets.QLabel("Create connector Dot:"))
+
+        prefix_layout = QtWidgets.QHBoxLayout()
+        prefix_layout.addWidget(QtWidgets.QLabel("Prefix:"))
+        self.rules_button = QtWidgets.QPushButton("Edit naming & colour rules...")
+        prefix_layout.addWidget(self.prefix_field)
+        prefix_layout.addWidget(self.rules_button)
+        prefix_layout.addStretch()
+        layout.addLayout(prefix_layout)
+
+        name_layout = QtWidgets.QHBoxLayout()
+        self.name_field.setMinimumWidth(560)
+        name_layout.addWidget(self.name_field)
+        name_layout.addWidget(self.frame_name_button)
+        layout.addLayout(name_layout)
+
+        option_layout = QtWidgets.QHBoxLayout()
+        self.create_postage_stamp_checkbox = QtWidgets.QCheckBox(
+            "Create PostageStamp"
+        )
+        self.create_postage_stamp_checkbox.setChecked(
+            _setting_bool(SETTING_CREATE_POSTAGE_STAMP, True)
+        )
+        self.create_postage_stamp_checkbox.setToolTip(
+            "Create a PostageStamp connected to the new Dot."
+        )
+        option_layout.addWidget(self.replace_underscores_checkbox)
+        option_layout.addWidget(self.use_colour_checkbox)
+        option_layout.addWidget(self.create_postage_stamp_checkbox)
+        option_layout.addStretch()
+        layout.addLayout(option_layout)
+
+        buttons = QtWidgets.QDialogButtonBox(
+            QtWidgets.QDialogButtonBox.Ok
+            | QtWidgets.QDialogButtonBox.Cancel
+        )
+        buttons.button(QtWidgets.QDialogButtonBox.Ok).setToolTip(
+            "Create the Dot using the entered name."
+        )
+        buttons.button(QtWidgets.QDialogButtonBox.Cancel).setToolTip(
+            "Cancel without creating the Dot or PostageStamp."
+        )
+        layout.addWidget(buttons)
+
+        self.rules_button.clicked.connect(self._edit_rules)
+        buttons.accepted.connect(self._accept)
+        buttons.rejected.connect(self.reject)
+
+        self.name_field.selectAll()
+        self.name_field.setFocus()
+
+    def _edit_rules(self):
+        """Edit shared rules and refresh the available prefixes."""
+        connector_rules.edit_rules(self)
+        current = self.prefix_field.currentText()
+        self.prefix_field.clear()
+        self.prefix_field.addItem("None")
+        self.prefix_field.addItems([
+            rule["prefix"] for rule in connector_rules.rules()
+            if rule.get("search", "").strip() and rule["prefix"]
+        ])
+        self.prefix_field.setCurrentText(current)
+        self._apply_rule_removals()
+
+    def _accept(self):
+        """Remember the connector preferences after confirming creation."""
+        settings = _settings()
+        settings.setValue(
+            SETTING_USE_COLOUR,
+            self.use_colour_checkbox.isChecked()
+        )
+        settings.setValue(
+            SETTING_REPLACE_UNDERSCORES,
+            self.replace_underscores_checkbox.isChecked()
+        )
+        settings.setValue(
+            SETTING_CREATE_POSTAGE_STAMP,
+            self.create_postage_stamp_checkbox.isChecked()
+        )
+        settings.sync()
+        self.accept()
+
     def should_create_postage_stamp(self):
         """Return whether a stamp should be created after the Dot."""
         return self.create_postage_stamp_checkbox.isChecked()
+
+
+def _configure_read_dot(dot, source, dot_name, prefix, colour):
+    """Apply shared connector wrapping, camera type size and colour."""
+    if "label" in dot.knobs():
+        dot["label"].setValue(_from_label(dot_name))
+
+    if (
+        prefix.upper() == "CAMERA"
+        or source.Class() in {"Camera", "Camera2", "Camera3"}
+    ) and "note_font_size" in dot.knobs():
+        dot["note_font_size"].setValue(20)
+
+    connector_rules.set_node_colour(dot, colour)
 
 
 def _create_named_read_dot(source):
@@ -1308,16 +1325,9 @@ def _create_named_read_dot(source):
     _deselect_all()
     dot = nuke.createNode("Dot", inpanel=False)
 
-    if "label" in dot.knobs():
-        dot["label"].setValue(_from_label(dot_name))
-
-    if (
-        dialog._selected_prefix().upper() == "CAMERA"
-        or source.Class() in {"Camera", "Camera2", "Camera3"}
-    ) and "note_font_size" in dot.knobs():
-        dot["note_font_size"].setValue(20)
-
-    connector_rules.set_node_colour(dot, dialog.dot_colour())
+    _configure_read_dot(
+        dot, source, dot_name, dialog._selected_prefix(), dialog.dot_colour()
+    )
 
     source_height = source.screenHeight()
     target_x = source.xpos() + int(
